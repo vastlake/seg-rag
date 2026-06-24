@@ -1,0 +1,52 @@
+# Seg-RAG default configuration: 100% Mock mode for local development.
+# All adapters are replaced with mock implementations; runs without GPU.
+
+storage:
+  data_dir: data
+
+database:
+  # If null, derived from storage.data_dir/db/segrag.sqlite3
+  url: null
+
+models:
+  segmenter: mock
+  segmenter_config: {}
+
+  captioner: mock
+  captioner_config: {}
+
+  text_embedder: sentence_transformers
+  text_embedder_config:
+    model_name: sentence-transformers/all-MiniLM-L6-v2
+    device: cpu
+
+  image_embedder: mock
+  image_embedder_config: {}
+
+  answerer: mock
+  answerer_config: {}
+
+retrieval:
+  default_strategy: hybrid_region
+  top_k_image: 20
+  top_k_region: 50
+  final_top_k: 10
+  weights:
+    image_text: 0.25
+    image_visual: 0.10
+    region_text: 0.40
+    region_visual: 0.15
+    metadata: 0.10
+
+segmentation:
+  min_area_ratio: 0.002
+  max_area_ratio: 0.75
+  nms_iou_threshold: 0.8
+  max_regions_per_image: 30
+  crop_padding_ratio: 0.08
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  cors_origins:
+    - "*"

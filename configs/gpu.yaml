@@ -1,0 +1,70 @@
+# Seg-RAG GPU configuration: real models on cloud NVIDIA GPU.
+# Activate with: SEGRAG_CONFIG=configs/gpu.yaml uvicorn segrag.main:app
+#
+# Prerequisite: pip install -r requirements-gpu.txt
+# Models must be downloaded to ./models/ via scripts/download_models.py
+
+storage:
+  data_dir: data
+
+database:
+  url: null
+
+models:
+  segmenter: sam2
+  segmenter_config:
+    checkpoint: models/facebook__sam2-hiera-large/sam2_hiera_large.pt
+    model_cfg: configs/sam2/sam2_hiera_l.yaml
+    device: cuda
+    points_per_side: 16
+    pred_iou_thresh: 0.85
+    stability_score_thresh: 0.92
+
+  captioner: qwen_vl
+  captioner_config:
+    model_path: models/Qwen__Qwen2.5-VL-7B-Instruct
+    device: cuda
+    quantization: nf4
+    max_new_tokens: 200
+
+  text_embedder: bge_m3
+  text_embedder_config:
+    model_path: models/BAAI__bge-m3
+    device: cuda
+    use_fp16: true
+
+  image_embedder: siglip
+  image_embedder_config:
+    model_path: models/google__siglip-base-patch16-384
+    device: cuda
+
+  answerer: qwen_vl
+  answerer_config:
+    # Reuses captioner_config.model_path; no extra GPU footprint.
+    share_with_captioner: true
+    max_new_tokens: 400
+
+retrieval:
+  default_strategy: hybrid_region
+  top_k_image: 20
+  top_k_region: 50
+  final_top_k: 10
+  weights:
+    image_text: 0.25
+    image_visual: 0.10
+    region_text: 0.40
+    region_visual: 0.15
+    metadata: 0.10
+
+segmentation:
+  min_area_ratio: 0.002
+  max_area_ratio: 0.75
+  nms_iou_threshold: 0.8
+  max_regions_per_image: 5
+  crop_padding_ratio: 0.08
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  cors_origins:
+    - "*"

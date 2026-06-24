@@ -1,0 +1,30 @@
+# Core runtime dependencies (mirrors pyproject.toml [project.dependencies])
+# Use pyproject.toml as source of truth: `pip install -e .` is preferred.
+# This file exists for environments that need a flat requirements list.
+
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+pydantic-settings>=2.5.0
+
+gradio>=4.44.0
+
+sqlalchemy>=2.0.35
+alembic>=1.13.0
+aiosqlite>=0.20.0
+
+chromadb>=0.5.15
+
+pillow>=10.4.0
+opencv-python>=4.10.0
+numpy>=1.26.0,<2.0.0
+imagehash>=4.3.1
+
+sentence-transformers>=3.1.0
+
+pyyaml>=6.0.2
+python-ulid>=3.0.0
+structlog>=24.4.0
+httpx>=0.27.0
+tqdm>=4.66.0

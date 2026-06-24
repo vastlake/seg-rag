@@ -1,0 +1,59 @@
+"""RRF fusion and strategy-specific scoring."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class RankedItem:
+    id: str                        # image_id or region_id
+    score: float
+    source_scores: dict[str, float] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def rrf_fusion(
+    ranked_lists: list[list[tuple[str, float]]],
+    *,
+    k: int = 60,
+    weights: list[float] | None = None,
+) -> list[RankedItem]:
+    """Reciprocal Rank Fusion across multiple ranked lists.
+
+    Each list element is ``(id, score)``. Returns a merged list sorted by
+    descending fused score.
+    """
+    if not ranked_lists:
+        return []
+    if weights is None:
+        weights = [1.0] * len(ranked_lists)
+
+    scores: dict[str, float] = {}
+    for lst, w in zip(ranked_lists, weights, strict=False):
+        for rank, (id_, _score) in enumerate(lst, start=1):
+            scores[id_] = scores.get(id_, 0.0) + w / (k + rank)
+
+    total_w = sum(weights) if weights else 1.0
+    result = [
+        RankedItem(id=id_, score=s / total_w)
+        for id_, s in sorted(scores.items(), key=lambda x: -x[1])
+    ]
+    return result
+
+
+def weighted_fusion(
+    score_maps: list[dict[str, float]],
+    *,
+    weights: list[float],
+) -> list[RankedItem]:
+    """Weighted linear combination of score maps."""
+    combined: dict[str, float] = {}
+    for sm, w in zip(score_maps, weights, strict=False):
+        for id_, s in sm.items():
+            combined[id_] = combined.get(id_, 0.0) + w * s
+    return [
+        RankedItem(id=id_, score=s)
+        for id_, s in sorted(combined.items(), key=lambda x: -x[1])
+    ]

@@ -1,0 +1,36 @@
+# GPU-only dependencies for Phase 8 (real models on cloud GPU).
+# Install AFTER `pip install -r requirements.txt` and AFTER installing torch
+# matching your CUDA version, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+#
+# Then:
+#   pip install -r requirements-gpu.txt
+
+# Transformers ecosystem
+transformers>=4.45.0
+accelerate>=0.34.0
+bitsandbytes>=0.43.0
+sentencepiece>=0.2.0
+einops>=0.8.0
+
+# Segment Anything 2 (real segmentation)
+# Pin a specific commit if reproducibility matters.
+git+https://github.com/facebookresearch/segment-anything-2.git@main
+
+# Optional: text-prompt segmentation
+# groundingdino-py>=0.4.0
+
+# Image embedding via open_clip / SigLIP
+open-clip-torch>=2.24.0
+
+# BGE-M3 text embedding
+FlagEmbedding>=1.2.0
+
+# Linux compatibility for Chroma (sqlite >= 3.35 required)
+pysqlite3-binary>=0.5.2; platform_system == "Linux"
+
+# HuggingFace hub for model downloads
+huggingface_hub>=0.25.0
+
+# Speedups (skip if install fails)
+# flash-attn>=2.5.0; platform_system == "Linux"
