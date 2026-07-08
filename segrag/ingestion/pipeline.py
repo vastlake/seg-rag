@@ -55,6 +55,7 @@ async def ingest_file(
     *,
     source: str | None = None,
     user_tags: list[str] | None = None,
+    original_name: str | None = None,
 ) -> IngestResult:
     """Ingest a single file end-to-end.
 
@@ -113,7 +114,7 @@ async def ingest_file(
         await repo.create(
             ImageCreate(
                 image_id=image_id,
-                file_name=src.name,
+                file_name=original_name or src.name,
                 image_path=str(dest_image),
                 thumbnail_path=str(thumb_path),
                 width=width,

@@ -97,7 +97,7 @@ async def upload_images(
             tmp.write(data)
 
         try:
-            res = await ingest_file(tmp_path, source=source, user_tags=tags)
+            res = await ingest_file(tmp_path, source=source, user_tags=tags, original_name=upload.filename)
             image_ids.append(res.image_id)
             if res.is_duplicate:
                 duplicates.append(res.image_id)

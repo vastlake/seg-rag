@@ -126,6 +126,11 @@ def _gallery_tab() -> None:
             show_label=False,
         )
     image_dropdown = gr.Dropdown(label="Select image", choices=[], interactive=True)
+    with gr.Row():
+        with gr.Column(scale=10):
+            pass
+        with gr.Column(scale=1, min_width=80):
+            delete_btn = gr.Button("Delete", variant="stop", size="sm")
 
     with gr.Row():
         with gr.Column(scale=3):
@@ -159,6 +164,26 @@ def _gallery_tab() -> None:
 
     msg = gr.Markdown()
     refresh.click(_refresh, outputs=[gallery, image_dropdown, state, msg])
+
+    def _delete_image(image_id):
+        if not image_id:
+            return None, "_No image selected._", [], gr.update(choices=[], value=None), None, "No image selected to delete."
+        try:
+            result = api_client.delete_image(image_id)
+            deleted = result.get("deleted", False)
+            count = result.get("region_count", 0)
+            info = f"Deleted image {image_id} + {count} regions."
+        except Exception as e:
+            info = f"Delete failed: {_err(e)}"
+        # Refresh gallery after delete
+        gal, dd, st, _ = _refresh()
+        return gal, dd, st, None, "_Deleted._", [], gr.update(choices=[], value=None), None, info
+
+    delete_btn.click(
+        _delete_image,
+        inputs=[image_dropdown],
+        outputs=[gallery, image_dropdown, state, overlay, caption_md, region_table, region_dropdown, region_crop, msg],
+    )
 
     def _select_image(image_id, st):
         if not image_id:

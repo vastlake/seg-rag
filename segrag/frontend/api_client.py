@@ -77,6 +77,13 @@ def get_image(image_id: str) -> dict:
         return r.json()
 
 
+def delete_image(image_id: str) -> dict:
+    with _client() as c:
+        r = c.delete(f"/api/images/{image_id}")
+        r.raise_for_status()
+        return r.json()
+
+
 # ---------------------------------------------------------------------------
 # Search (used in Phase 5)
 # ---------------------------------------------------------------------------
