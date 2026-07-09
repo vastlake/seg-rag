@@ -16,9 +16,9 @@ models:
     checkpoint: models/facebook__sam2-hiera-large/sam2_hiera_large.pt
     model_cfg: configs/sam2/sam2_hiera_l.yaml
     device: cuda
-    points_per_side: 16
-    pred_iou_thresh: 0.85
-    stability_score_thresh: 0.92
+    points_per_side: 20
+    pred_iou_thresh: 0.88
+    stability_score_thresh: 0.94
 
   captioner: qwen_vl
   captioner_config:
@@ -60,7 +60,7 @@ segmentation:
   min_area_ratio: 0.002
   max_area_ratio: 0.75
   nms_iou_threshold: 0.8
-  max_regions_per_image: 5
+  max_regions_per_image: 8
   crop_padding_ratio: 0.08
 
 server:
