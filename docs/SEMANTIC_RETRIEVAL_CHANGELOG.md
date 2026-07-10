@@ -50,3 +50,16 @@
 - FTS5 now contains one `image_text` and eight `region_text` documents.
 - Verified `/api/search` for `Tom and Jerry cartoon mouse`: returned the
   mouse/surfboard region evidence in 650ms.
+
+## 2026-07-11 - Full Historical Asset Reindex Verification
+
+- Scanned the current production asset library: one completed image, eight
+  regions, and one matching image file/eight crop files on disk.
+- Ran the backfill script without `--image-id` to process every completed
+  historical image.
+- Result: `succeeded=1`, `failed=0`; all image and region semantic parse states
+  are `valid`.
+- Final semantic index counts: one `image_text` and eight `region_text` FTS5
+  documents, with matching Chroma text collections.
+- Verified `/api/search` for `pink surfboard cartoon mouse`: returned the
+  whole mouse/surfboard region and the pink surfboard region in 92ms.
