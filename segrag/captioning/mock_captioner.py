@@ -100,7 +100,12 @@ class MockCaptioner:
             )
 
     def caption_region(
-        self, image_path: str, crop_path: str, bbox: list[int]
+        self,
+        image_path: str,
+        crop_path: str,
+        bbox: list[int],
+        position: str = "",
+        global_caption: str = "",
     ) -> CaptionResult:
         try:
             crop_img = Image.open(crop_path).convert("RGB")
@@ -108,10 +113,11 @@ class MockCaptioner:
             img_w, img_h = orig_img.size
             orig_img.close()
             color = _dominant_color(crop_img)
-            pos = _position_label(bbox, img_w, img_h)
+            pos = position or _position_label(bbox, img_w, img_h)
             obj = _OBJECT_TAGS[hash(crop_path) % len(_OBJECT_TAGS)]
             usage = _USAGE_TAGS[hash(crop_path + "usage") % len(_USAGE_TAGS)]
-            caption = f"A {color} {obj} region in the {pos} area, suitable for {usage}."
+            ctx = f" (ctx: {global_caption[:40]})" if global_caption else ""
+            caption = f"A {color} {obj} region in the {pos} area, suitable for {usage}.{ctx}"
             tags = [color, obj, pos.replace("-", "_"), usage.replace("-", "_")]
             return CaptionResult(
                 caption=caption,

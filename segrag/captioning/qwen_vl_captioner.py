@@ -27,11 +27,19 @@ _GLOBAL_PROMPT = (
 )
 
 _REGION_PROMPT = (
-    "你正在为一个素材库标注图像区域。请用中文一句话描述这个区域包含的对象、"
-    "颜色、风格，并说明它适合什么用途。然后单独一行输出 JSON: "
+    "请用中文一句话描述这个裁剪区域内的对象、颜色和风格，并说明它适合什么用途。"
+    "然后单独一行输出 JSON: "
     "{\"tags\": [...], \"category\": \"...\", \"usage\": \"...\"}，"
     "标签 3-6 个。"
 )
+
+_POSITION_CN = {
+    "top-left": "左上角", "top-right": "右上角",
+    "bottom-left": "左下角", "bottom-right": "右下角",
+    "middle-left": "左侧", "middle-right": "右侧",
+    "top-middle": "上方", "bottom-middle": "下方",
+    "center": "中央",
+}
 
 
 class QwenVLCaptioner:
@@ -136,10 +144,25 @@ class QwenVLCaptioner:
         )
 
     def caption_region(
-        self, image_path: str, crop_path: str, bbox: list[int]
+        self,
+        image_path: str,
+        crop_path: str,
+        bbox: list[int],
+        position: str = "",
+        global_caption: str = "",
     ) -> CaptionResult:
-        del image_path, bbox  # not needed — crop already isolates the region
-        text = self._generate(crop_path, _REGION_PROMPT)
+        del image_path, bbox
+        prompt = _REGION_PROMPT
+        parts: list[str] = []
+        pos_cn = _POSITION_CN.get(position, "")
+        if pos_cn:
+            parts.append(f"- 位置：{pos_cn}")
+        if global_caption:
+            gc = global_caption[:80] + "..." if len(global_caption) > 80 else global_caption
+            parts.append(f"- 整图：{gc}")
+        if parts:
+            prompt += "\n\n参考（仅用于理解，不要复述）：\n" + "\n".join(parts)
+        text = self._generate(crop_path, prompt)
         caption, parsed = _split_caption_and_json(text)
         tags = parsed.get("tags") or _fallback_tags(caption)
         return CaptionResult(

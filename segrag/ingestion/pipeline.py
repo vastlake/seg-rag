@@ -252,14 +252,20 @@ async def _enrich_image(*, image_id: str, image_path: Path) -> int:
                     save_mask(seg.mask, (img_w, img_h), bbox, mp)
                     mask_path = str(mp)
 
-                # Region caption.
+                payloads_position = _bbox_position(bbox, img_w, img_h)
+
+                # Region caption — with position + global context (C+D).
                 caption = None
                 tags: list[str] = []
                 category = None
                 if captioner is not None:
                     try:
                         res = captioner.caption_region(
-                            str(image_path), str(crop_path), list(bbox)
+                            str(image_path),
+                            str(crop_path),
+                            list(bbox),
+                            position=payloads_position,
+                            global_caption=global_caption or "",
                         )
                         caption = res.caption
                         tags = list(res.tags or [])
@@ -273,8 +279,6 @@ async def _enrich_image(*, image_id: str, image_path: Path) -> int:
 
                 region_caption_map[region_id] = caption or ""
                 region_tag_map[region_id] = tags
-
-                payloads_position = _bbox_position(bbox, img_w, img_h)
                 region_payloads.append(
                     RegionCreate(
                         region_id=region_id,

@@ -22,6 +22,11 @@ class Captioner(Protocol):
         ...
 
     def caption_region(
-        self, image_path: str, crop_path: str, bbox: list[int]
+        self,
+        image_path: str,
+        crop_path: str,
+        bbox: list[int],
+        position: str = "",
+        global_caption: str = "",
     ) -> CaptionResult:  # pragma: no cover
         ...
