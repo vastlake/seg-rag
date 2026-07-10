@@ -31,3 +31,22 @@
   8001 and Gradio port from 7861 when explicit port variables are not set.
 - Added `data-semantic-preview/` to `.gitignore` so isolated preview data is
   never staged accidentally.
+## 2026-07-10 - Existing Asset Semantic Backfill
+
+- Added `scripts/reindex_semantic_assets.py` to refresh structured image and
+  region semantics for already-ingested assets.
+- The backfill preserves original files, IDs, existing SAM2 regions, and visual
+  vectors. It refreshes Qwen semantic metadata plus BGE and FTS5 text indexes.
+- Use `--dry-run` to inspect scope and `--image-id` to target a single asset.
+
+## 2026-07-10 - Existing Asset Backfill Verification
+
+- Ran the semantic QA gate after adding the backfill path: `20 passed` in
+  `138.30s` with only pre-existing third-party deprecation warnings.
+- Dry-run selected one existing completed image and eight existing regions.
+- Executed `scripts/reindex_semantic_assets.py --image-id img_01KX646PTBA8JE523E9M7WEHE3` with the GPU configuration.
+- Result: one image and all eight regions were refreshed successfully; all
+  stored semantic parse statuses are `valid`.
+- FTS5 now contains one `image_text` and eight `region_text` documents.
+- Verified `/api/search` for `Tom and Jerry cartoon mouse`: returned the
+  mouse/surfboard region evidence in 650ms.

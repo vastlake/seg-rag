@@ -253,6 +253,7 @@ def _index_image(
     source: str | None,
     user_tags: list[str],
     region_payloads: list[RegionCreate],
+    index_visual: bool = True,
 ) -> None:
     """Index one canonical semantic document in dense and lexical stores."""
     from segrag.retrieval.semantic_documents import (
