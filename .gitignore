@@ -20,6 +20,7 @@ sdist/
 var/
 wheels/
 pip-wheel-metadata/
+data-semantic-preview/
 share/python-wheels/
 MANIFEST
 

@@ -25,3 +25,9 @@
 - Ran `PYTHON_BIN=/root/autodl-tmp/seg-rag/.venv/bin/python bash scripts/qa_semantic_retrieval.sh` on the integration branch.
 - Result: `20 passed` in `78.23s`; only two pre-existing third-party SWIG deprecation warnings.
 - The gate includes static compilation and `git diff --check`.
+## 2026-07-10 - Preview Port Collision Fix
+
+- Updated the preview launcher to select the first available API port from
+  8001 and Gradio port from 7861 when explicit port variables are not set.
+- Added `data-semantic-preview/` to `.gitignore` so isolated preview data is
+  never staged accidentally.

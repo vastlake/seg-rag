@@ -6,8 +6,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${SEGRAG_VENV:-$ROOT_DIR/.venv}"
 CONFIG_PATH="${SEGRAG_CONFIG:-$ROOT_DIR/configs/gpu.yaml}"
 DATA_DIR="${SEGRAG_DATA_DIR:-$ROOT_DIR/data-semantic-preview}"
-API_PORT="${SEGRAG_PREVIEW_API_PORT:-8001}"
-GRADIO_PORT="${SEGRAG_PREVIEW_GRADIO_PORT:-7861}"
 API_SESSION="${SEGRAG_PREVIEW_API_SESSION:-segrag-semantic-api}"
 UI_SESSION="${SEGRAG_PREVIEW_UI_SESSION:-segrag-semantic-ui}"
 HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
@@ -15,6 +13,28 @@ HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
 test -x "$VENV_DIR/bin/python" || { echo "Missing virtualenv: $VENV_DIR" >&2; exit 1; }
 test -f "$CONFIG_PATH" || { echo "Missing config: $CONFIG_PATH" >&2; exit 1; }
 command -v screen >/dev/null || { echo "screen is required" >&2; exit 1; }
+
+find_free_port() {
+  "$VENV_DIR/bin/python" - "$1" <<'PY'
+import socket
+import sys
+
+start = int(sys.argv[1])
+for port in range(start, start + 100):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        print(port)
+        raise SystemExit(0)
+raise SystemExit("No free port found")
+PY
+}
+
+API_PORT="${SEGRAG_PREVIEW_API_PORT:-$(find_free_port 8001)}"
+GRADIO_PORT="${SEGRAG_PREVIEW_GRADIO_PORT:-$(find_free_port 7861)}"
 
 if screen -ls 2>/dev/null | grep -q "\.${API_SESSION}" || screen -ls 2>/dev/null | grep -q "\.${UI_SESSION}"; then
   echo "Preview sessions already exist. Stop them with scripts/stop_semantic_preview.sh." >&2
