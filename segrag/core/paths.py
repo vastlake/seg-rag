@@ -63,6 +63,10 @@ class PathManager:
         return self.indexes_dir / "chroma"
 
     @property
+    def fts_path(self) -> Path:
+        return self.indexes_dir / "semantic_fts.sqlite3"
+
+    @property
     def sqlite_url(self) -> str:
         return f"sqlite+aiosqlite:///{(self.db_dir / 'segrag.sqlite3').as_posix()}"
 

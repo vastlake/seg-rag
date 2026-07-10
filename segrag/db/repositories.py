@@ -81,6 +81,7 @@ class ImageRepository:
         image_id: str,
         caption: str,
         model_version: str | None = None,
+        semantic_attributes: dict | None = None,
     ) -> Image | None:
         image = await self.get(image_id)
         if image is None:
@@ -88,6 +89,8 @@ class ImageRepository:
         image.global_caption = caption
         if model_version is not None:
             image.model_version = model_version
+        if semantic_attributes is not None:
+            image.semantic_attributes = semantic_attributes
         await self.session.flush()
         return image
 

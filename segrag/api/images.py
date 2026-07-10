@@ -222,12 +222,18 @@ async def delete_image(
     try:
         from segrag import factories
 
-        store = factories.build_vector_store(get_settings())
+        settings = get_settings()
+        store = factories.build_vector_store(settings)
         store.delete("image_text", [image_id])
         store.delete("image_visual", [image_id])
         if region_ids:
             store.delete("region_text", region_ids)
             store.delete("region_visual", region_ids)
+        if settings.retrieval.enable_lexical:
+            lexical_store = factories.build_lexical_store(settings)
+            lexical_store.delete("image_text", [image_id])
+            if region_ids:
+                lexical_store.delete("region_text", region_ids)
     except Exception as e:
         _log.warning("api.delete.vector_cleanup_failed", error=str(e))
 

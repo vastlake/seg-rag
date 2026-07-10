@@ -53,10 +53,12 @@ class ModelSettings(BaseModel):
 
 
 class RetrievalWeights(BaseModel):
-    image_text: float = 0.25
-    image_visual: float = 0.10
-    region_text: float = 0.40
-    region_visual: float = 0.15
+    image_text: float = 0.35
+    image_lexical: float = 0.30
+    image_visual: float = 0.0
+    region_text: float = 0.55
+    region_lexical: float = 0.45
+    region_visual: float = 0.0
     metadata: float = 0.10
 
 
@@ -66,6 +68,10 @@ class RetrievalSettings(BaseModel):
     top_k_region: int = 50
     final_top_k: int = 10
     weights: RetrievalWeights = Field(default_factory=RetrievalWeights)
+    enable_lexical: bool = True
+    enable_visual_text_query: bool = False
+    rrf_k: int = 60
+    max_results_per_image: int = 2
 
 
 class SegmentationSettings(BaseModel):

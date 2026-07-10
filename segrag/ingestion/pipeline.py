@@ -1,14 +1,4 @@
-"""Image ingestion pipeline.
-
-Glues preprocessing, segmentation, captioning, embedding, and indexing into
-``process_image()``. Each adapter is built via ``segrag.factories`` and may
-be ``None`` when the corresponding phase is mocked or unavailable; the
-pipeline simply skips that step in that case.
-
-Public entry points:
-    - ``ingest_file``: end-to-end for a single source file.
-    - ``ingest_paths``: batch helper.
-"""
+"""Image ingestion pipeline with semantic-document indexing."""
 
 from __future__ import annotations
 
@@ -19,21 +9,8 @@ from segrag.core.config import get_settings
 from segrag.core.exceptions import IngestionError
 from segrag.core.ids import new_id
 from segrag.core.logging import get_logger
-from segrag.db import (
-    ImageCreate,
-    ImageRepository,
-    ImageStatus,
-    RegionCreate,
-    RegionRepository,
-    session_scope,
-)
-from segrag.ingestion.preprocess import (
-    detect_extension,
-    file_hash,
-    make_thumbnail,
-    open_image_oriented,
-    save_original,
-)
+from segrag.db import ImageCreate, ImageRepository, ImageStatus, RegionCreate, RegionRepository, session_scope
+from segrag.ingestion.preprocess import detect_extension, file_hash, make_thumbnail, open_image_oriented, save_original
 
 _log = get_logger("segrag.ingestion")
 
@@ -47,9 +24,6 @@ class IngestResult:
     error: str | None = None
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
 async def ingest_file(
     src_path: str | Path,
     *,
@@ -57,367 +31,315 @@ async def ingest_file(
     user_tags: list[str] | None = None,
     original_name: str | None = None,
 ) -> IngestResult:
-    """Ingest a single file end-to-end.
-
-    Steps:
-        1. Compute hash; skip if duplicate.
-        2. Copy original; build thumbnail; insert Image row (status=processing).
-        3. Run segmenter -> postprocess -> save mask/crop -> insert Regions.
-        4. Run captioner / embedder / vector-store upsert (Phase 4).
-        5. Mark Image done. Errors mark it failed and re-raise.
-    """
+    """Store an image, derive region semantics, and index search documents."""
     settings = get_settings()
     paths = settings.paths
     paths.ensure()
     user_tags = user_tags or []
-
     src = Path(src_path)
     if not src.exists():
         raise IngestionError(f"source file not found: {src}")
 
-    # Hash and dedup BEFORE creating any DB rows.
     digest = file_hash(src)
     async with session_scope() as session:
-        repo = ImageRepository(session)
-        existing = await repo.get_by_hash(digest)
+        existing = await ImageRepository(session).get_by_hash(digest)
         if existing is not None:
             _log.info("ingest.duplicate", image_id=existing.image_id, src=str(src))
-            return IngestResult(
-                image_id=existing.image_id,
-                status=existing.status,
-                is_duplicate=True,
-                region_count=len(existing.regions),
-            )
+            return IngestResult(existing.image_id, existing.status, True, len(existing.regions))
 
-    # Allocate ID + copy original + thumbnail (still outside the DB session).
     image_id = new_id("image")
     ext = detect_extension(src)
     dest_image = paths.image_path(image_id, ext)
     save_original(src, dest_image)
-
     try:
         pil = open_image_oriented(dest_image)
         width, height = pil.size
         thumb_path = paths.thumbnail_path(image_id)
         make_thumbnail(pil, thumb_path)
         pil.close()
-    except Exception as e:
-        return IngestResult(
-            image_id=image_id,
-            status=ImageStatus.failed,
-            error=str(e),
-        )
+    except Exception as exc:
+        return IngestResult(image_id, ImageStatus.failed, error=str(exc))
 
-    # Insert Image row (processing).
     async with session_scope() as session:
         repo = ImageRepository(session)
-        await repo.create(
-            ImageCreate(
-                image_id=image_id,
-                file_name=original_name or src.name,
-                image_path=str(dest_image),
-                thumbnail_path=str(thumb_path),
-                width=width,
-                height=height,
-                file_hash=digest,
-                source=source,
-                user_tags=user_tags,
-            )
-        )
+        await repo.create(ImageCreate(
+            image_id=image_id,
+            file_name=original_name or src.name,
+            image_path=str(dest_image),
+            thumbnail_path=str(thumb_path),
+            width=width,
+            height=height,
+            file_hash=digest,
+            source=source,
+            user_tags=user_tags,
+        ))
         await repo.update_status(image_id, ImageStatus.processing)
 
-    region_count = 0
-    error: str | None = None
-
     try:
-        region_count = await _enrich_image(image_id=image_id, image_path=dest_image)
+        region_count = await _enrich_image(
+            image_id=image_id,
+            image_path=dest_image,
+            source=source,
+            user_tags=user_tags,
+        )
         async with session_scope() as session:
             await ImageRepository(session).update_status(image_id, ImageStatus.done)
-    except Exception as e:
-        error = str(e)
+        return IngestResult(image_id, ImageStatus.done, region_count=region_count)
+    except Exception as exc:
+        error = str(exc)
         _log.exception("ingest.failed", image_id=image_id)
         async with session_scope() as session:
-            await ImageRepository(session).update_status(
-                image_id, ImageStatus.failed, error=error
-            )
-
-    return IngestResult(
-        image_id=image_id,
-        status=ImageStatus.failed if error else ImageStatus.done,
-        region_count=region_count,
-        error=error,
-    )
+            await ImageRepository(session).update_status(image_id, ImageStatus.failed, error=error)
+        return IngestResult(image_id, ImageStatus.failed, error=error)
 
 
-async def ingest_paths(
-    paths_iter,
-    *,
-    source: str | None = None,
-    user_tags: list[str] | None = None,
-) -> list[IngestResult]:
-    """Sequentially ingest a list of files (one failure does not abort others)."""
+async def ingest_paths(paths_iter, *, source: str | None = None, user_tags: list[str] | None = None) -> list[IngestResult]:
     results: list[IngestResult] = []
-    for p in paths_iter:
+    for path in paths_iter:
         try:
-            res = await ingest_file(p, source=source, user_tags=user_tags)
-        except Exception as e:  # defensive: ingest_file already swallows most errors.
-            _log.exception("ingest.batch.unhandled", path=str(p))
-            results.append(
-                IngestResult(image_id="", status=ImageStatus.failed, error=str(e))
-            )
-            continue
-        results.append(res)
+            results.append(await ingest_file(path, source=source, user_tags=user_tags))
+        except Exception as exc:
+            _log.exception("ingest.batch.unhandled", path=str(path))
+            results.append(IngestResult("", ImageStatus.failed, error=str(exc)))
     return results
 
 
-# ---------------------------------------------------------------------------
-# Enrichment (segmentation / caption / embedding / index)
-# ---------------------------------------------------------------------------
-async def _enrich_image(*, image_id: str, image_path: Path) -> int:
-    """Run segmenter -> caption -> embed -> upsert. Returns region count."""
+async def _enrich_image(
+    *,
+    image_id: str,
+    image_path: Path,
+    source: str | None,
+    user_tags: list[str],
+) -> int:
+    """Create whole-image and region semantics, then index the same documents twice."""
     from segrag import factories
+    from segrag.segmentation.postprocess import postprocess_regions, save_crop, save_mask
 
     settings = get_settings()
     paths = settings.paths
-
     segmenter = factories.build_segmenter(settings)
     captioner = factories.build_captioner(settings)
     text_embedder = factories.build_text_embedder(settings)
     image_embedder = factories.build_image_embedder(settings)
     try:
         vector_store = factories.build_vector_store(settings)
-    except Exception as e:
-        _log.warning("ingest.vector_store_unavailable", error=str(e))
+    except Exception as exc:
+        _log.warning("ingest.vector_store_unavailable", error=str(exc))
         vector_store = None
+    try:
+        lexical_store = factories.build_lexical_store(settings) if settings.retrieval.enable_lexical else None
+    except Exception as exc:
+        _log.warning("ingest.lexical_store_unavailable", error=str(exc))
+        lexical_store = None
 
-    # ------------------------------------------------------------------
-    # Whole-image caption
-    # ------------------------------------------------------------------
     global_caption: str | None = None
     global_tags: list[str] = []
+    global_attributes: dict = {}
     if captioner is not None:
         try:
-            res = captioner.caption_image(str(image_path))
-            global_caption = res.caption
-            global_tags = list(res.tags or [])
+            result = captioner.caption_image(str(image_path))
+            global_caption = result.caption
+            global_tags = list(result.tags or [])
+            global_attributes = dict(result.attributes or {})
             async with session_scope() as session:
                 await ImageRepository(session).update_caption(
-                    image_id, global_caption, model_version=res.model_version
+                    image_id,
+                    global_caption,
+                    model_version=result.model_version,
+                    semantic_attributes=global_attributes,
                 )
-        except Exception as e:
-            _log.warning("ingest.global_caption_failed", error=str(e))
+        except Exception as exc:
+            _log.warning("ingest.global_caption_failed", error=str(exc))
 
-    # ------------------------------------------------------------------
-    # Segmentation -> Regions
-    # ------------------------------------------------------------------
     region_payloads: list[RegionCreate] = []
-    region_caption_map: dict[str, str] = {}
-    region_tag_map: dict[str, list[str]] = {}
-
     if segmenter is not None:
-        from segrag.segmentation.postprocess import postprocess_regions, save_crop, save_mask
-
         try:
-            raw = segmenter.segment(str(image_path))
-        except Exception as e:
-            _log.warning("ingest.segment_failed", error=str(e))
-            raw = []
-
+            raw_regions = segmenter.segment(str(image_path))
+        except Exception as exc:
+            _log.warning("ingest.segment_failed", error=str(exc))
+            raw_regions = []
         kept = postprocess_regions(
-            raw,
+            raw_regions,
             min_area_ratio=settings.segmentation.min_area_ratio,
             max_area_ratio=settings.segmentation.max_area_ratio,
             iou_threshold=settings.segmentation.nms_iou_threshold,
             max_regions=settings.segmentation.max_regions_per_image,
         )
-
         from PIL import Image as PILImage
-
         with PILImage.open(image_path) as pil:
             pil = pil.convert("RGB")
             img_w, img_h = pil.size
-            for seg in kept:
+            for segmentation in kept:
                 region_id = new_id("region")
-                bbox = seg.bbox
+                bbox = segmentation.bbox
                 crop_path = paths.crop_path(region_id)
-                save_crop(
-                    pil,
-                    bbox,
-                    crop_path,
-                    padding_ratio=settings.segmentation.crop_padding_ratio,
-                )
+                save_crop(pil, bbox, crop_path, padding_ratio=settings.segmentation.crop_padding_ratio)
                 mask_path: str | None = None
-                if seg.mask is not None:
-                    mp = paths.mask_path(region_id)
-                    save_mask(seg.mask, (img_w, img_h), bbox, mp)
-                    mask_path = str(mp)
+                if segmentation.mask is not None:
+                    mask = paths.mask_path(region_id)
+                    save_mask(segmentation.mask, (img_w, img_h), bbox, mask)
+                    mask_path = str(mask)
 
-                payloads_position = _bbox_position(bbox, img_w, img_h)
-
-                # Region caption — with position + global context (C+D).
                 caption = None
                 tags: list[str] = []
                 category = None
+                attributes: dict = {}
+                model_version = None
                 if captioner is not None:
                     try:
-                        res = captioner.caption_region(
+                        result = captioner.caption_region(
                             str(image_path),
-                            str(crop_path),
-                            list(bbox),
-                            position=payloads_position,
-                            global_caption=global_caption or "",
+                                str(crop_path),
+                                list(bbox),
+                                position=_bbox_position(bbox, img_w, img_h),
+                                global_caption=global_caption or "",
                         )
-                        caption = res.caption
-                        tags = list(res.tags or [])
-                        category = res.category
-                    except Exception as e:
-                        _log.warning(
-                            "ingest.region_caption_failed",
-                            region_id=region_id,
-                            error=str(e),
-                        )
-
-                region_caption_map[region_id] = caption or ""
-                region_tag_map[region_id] = tags
-                region_payloads.append(
-                    RegionCreate(
-                        region_id=region_id,
-                        image_id=image_id,
-                        mask_path=mask_path,
-                        crop_path=str(crop_path),
-                        bbox=list(bbox),
-                        area_ratio=float(seg.area_ratio),
-                        confidence=float(seg.confidence) if seg.confidence is not None else None,
-                        category=category,
-                        caption=caption,
-                        tags=tags,
-                        position=payloads_position,
-                        model_version=getattr(captioner, "model_version", None) if captioner else None,
-                    )
-                )
+                        caption = result.caption
+                        tags = list(result.tags or [])
+                        category = result.category
+                        attributes = dict(result.attributes or {})
+                        model_version = result.model_version
+                    except Exception as exc:
+                        _log.warning("ingest.region_caption_failed", region_id=region_id, error=str(exc))
+                region_payloads.append(RegionCreate(
+                    region_id=region_id,
+                    image_id=image_id,
+                    mask_path=mask_path,
+                    crop_path=str(crop_path),
+                    bbox=list(bbox),
+                    area_ratio=float(segmentation.area_ratio),
+                    confidence=float(segmentation.confidence) if segmentation.confidence is not None else None,
+                    category=category,
+                    caption=caption,
+                    tags=tags,
+                    visual_attributes=attributes,
+                    position=_bbox_position(bbox, img_w, img_h),
+                    model_version=model_version,
+                ))
 
     if region_payloads:
         async with session_scope() as session:
             await RegionRepository(session).bulk_create(region_payloads)
 
-    # ------------------------------------------------------------------
-    # Embedding + vector index
-    # ------------------------------------------------------------------
-    if vector_store is not None:
-        try:
-            _index_image(
-                vector_store=vector_store,
-                text_embedder=text_embedder,
-                image_embedder=image_embedder,
-                image_id=image_id,
-                image_path=image_path,
-                global_caption=global_caption,
-                global_tags=global_tags,
-                region_payloads=region_payloads,
-            )
-        except Exception as e:
-            _log.warning("ingest.index_failed", error=str(e))
-
+    if vector_store is not None or lexical_store is not None:
+        _index_image(
+            vector_store=vector_store,
+            lexical_store=lexical_store,
+            text_embedder=text_embedder,
+            image_embedder=image_embedder,
+            image_id=image_id,
+            image_path=image_path,
+            global_caption=global_caption,
+            global_tags=global_tags,
+            global_attributes=global_attributes,
+            source=source,
+            user_tags=user_tags,
+            region_payloads=region_payloads,
+        )
     return len(region_payloads)
 
 
 def _index_image(
     *,
     vector_store,
+    lexical_store,
     text_embedder,
     image_embedder,
     image_id: str,
     image_path: Path,
     global_caption: str | None,
     global_tags: list[str],
+    global_attributes: dict,
+    source: str | None,
+    user_tags: list[str],
     region_payloads: list[RegionCreate],
 ) -> None:
-    """Upsert image-level and region-level vectors into all 4 collections."""
-    # Image-text
-    if text_embedder is not None and global_caption:
-        vec = text_embedder.embed_texts([global_caption])
-        vector_store.upsert(
-            collection="image_text",
-            ids=[image_id],
-            vectors=vec,
-            metadatas=[{"image_id": image_id, "tags": ",".join(global_tags)}],
-            documents=[global_caption],
+    """Index one canonical semantic document in dense and lexical stores."""
+    from segrag.retrieval.semantic_documents import (
+        build_image_search_document,
+        build_region_search_document,
+        metadata_terms,
+    )
+
+    image_document = build_image_search_document(
+        caption=global_caption,
+        attributes=global_attributes,
+        tags=global_tags,
+        source=source,
+        user_tags=user_tags,
+    )
+    image_metadata = {
+        "image_id": image_id,
+        "region_id": "",
+        "tags": ",".join(global_tags),
+        "source": source or "",
+        **metadata_terms(global_attributes),
+    }
+    if global_caption or global_tags:
+        if text_embedder is not None and vector_store is not None:
+            vectors = text_embedder.embed_texts([image_document])
+            vector_store.upsert("image_text", [image_id], vectors, [image_metadata], [image_document])
+        if lexical_store is not None:
+            lexical_store.upsert("image_text", [image_id], [image_document], [image_metadata])
+
+    region_ids: list[str] = []
+    region_documents: list[str] = []
+    region_metadata: list[dict] = []
+    for region in region_payloads:
+        document = build_region_search_document(
+            caption=region.caption,
+            attributes=region.visual_attributes,
+            tags=region.tags,
+            category=region.category,
+            position=region.position,
+            image_context=global_caption,
+            source=source,
+            user_tags=user_tags,
         )
+        if not (region.caption or region.tags or region.visual_attributes):
+            continue
+        region_ids.append(region.region_id)
+        region_documents.append(document)
+        region_metadata.append({
+            "image_id": image_id,
+            "region_id": region.region_id,
+            "tags": ",".join(region.tags or []),
+            "source": source or "",
+            "position": region.position or "",
+            "area_ratio": float(region.area_ratio),
+            **metadata_terms(region.visual_attributes),
+        })
+    if region_ids:
+        if text_embedder is not None and vector_store is not None:
+            vectors = text_embedder.embed_texts(region_documents)
+            vector_store.upsert("region_text", region_ids, vectors, region_metadata, region_documents)
+        if lexical_store is not None:
+            lexical_store.upsert("region_text", region_ids, region_documents, region_metadata)
 
-    # Image-visual
-    if image_embedder is not None:
+    # Visual vectors remain useful for future image-to-image search. They are
+    # deliberately not queried with a BGE text vector by HybridRetriever.
+    if image_embedder is not None and vector_store is not None:
         try:
-            vec = image_embedder.embed_images([str(image_path)])
-            vector_store.upsert(
-                collection="image_visual",
-                ids=[image_id],
-                vectors=vec,
-                metadatas=[{"image_id": image_id}],
-                documents=[image_id],
-            )
-        except Exception as e:
-            _log.warning("ingest.image_visual_failed", error=str(e))
-
-    # Region-text
-    if text_embedder is not None and region_payloads:
-        ids: list[str] = []
-        docs: list[str] = []
-        metas: list[dict] = []
-        for r in region_payloads:
-            text = (r.caption or "").strip()
-            if not text and r.tags:
-                text = ", ".join(r.tags)
-            if not text:
-                continue
-            ids.append(r.region_id)
-            docs.append(text)
-            metas.append(
-                {
-                    "image_id": image_id,
-                    "region_id": r.region_id,
-                    "tags": ",".join(r.tags or []),
-                    "area_ratio": float(r.area_ratio),
-                    "position": r.position or "",
-                }
-            )
-        if ids:
-            vec = text_embedder.embed_texts(docs)
-            vector_store.upsert(
-                collection="region_text",
-                ids=ids,
-                vectors=vec,
-                metadatas=metas,
-                documents=docs,
-            )
-
-    # Region-visual
-    if image_embedder is not None and region_payloads:
-        ids = [r.region_id for r in region_payloads]
-        crops = [r.crop_path for r in region_payloads]
-        try:
-            vec = image_embedder.embed_images(crops)
-            vector_store.upsert(
-                collection="region_visual",
-                ids=ids,
-                vectors=vec,
-                metadatas=[
-                    {
-                        "image_id": image_id,
-                        "region_id": rid,
-                    }
-                    for rid in ids
-                ],
-                documents=ids,
-            )
-        except Exception as e:
-            _log.warning("ingest.region_visual_failed", error=str(e))
+            vectors = image_embedder.embed_images([str(image_path)])
+            vector_store.upsert("image_visual", [image_id], vectors, [{"image_id": image_id}], [image_id])
+        except Exception as exc:
+            _log.warning("ingest.image_visual_failed", error=str(exc))
+        if region_payloads:
+            ids = [region.region_id for region in region_payloads]
+            crops = [region.crop_path for region in region_payloads]
+            try:
+                vectors = image_embedder.embed_images(crops)
+                vector_store.upsert(
+                    "region_visual", ids, vectors,
+                    [{"image_id": image_id, "region_id": region_id} for region_id in ids], ids,
+                )
+            except Exception as exc:
+                _log.warning("ingest.region_visual_failed", error=str(exc))
 
 
 def _bbox_position(bbox, img_w: int, img_h: int) -> str:
-    """Coarse positional label (e.g. ``top-left``) used for retrieval boost."""
     x, y, w, h = bbox
-    cx = x + w / 2
-    cy = y + h / 2
+    cx, cy = x + w / 2, y + h / 2
     horiz = "left" if cx < img_w / 3 else "right" if cx > img_w * 2 / 3 else "center"
     vert = "top" if cy < img_h / 3 else "bottom" if cy > img_h * 2 / 3 else "middle"
     if horiz == "center" and vert == "middle":

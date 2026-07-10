@@ -34,6 +34,7 @@ async def qa(req: QARequest) -> dict[str, Any]:
     from segrag.retrieval.hybrid_retriever import HybridRetriever
 
     vs = factories.build_vector_store(settings)
+    lexical_store = factories.build_lexical_store(settings) if settings.retrieval.enable_lexical else None
     te = factories.build_text_embedder(settings)
     ie = factories.build_image_embedder(settings)
     answerer = factories.build_answerer(settings)
@@ -49,9 +50,13 @@ async def qa(req: QARequest) -> dict[str, Any]:
     else:
         retriever = HybridRetriever(
             vs, te, ie, factory,
+            lexical_store=lexical_store,
             weights=dict(settings.retrieval.weights),
             top_k_image=settings.retrieval.top_k_image,
             top_k_region=settings.retrieval.top_k_region,
+            rrf_k=settings.retrieval.rrf_k,
+            enable_visual_text_query=settings.retrieval.enable_visual_text_query,
+            max_results_per_image=settings.retrieval.max_results_per_image,
         )
         search_results = await retriever.search(
             req.question, top_k=req.top_k, strategy="hybrid_region"

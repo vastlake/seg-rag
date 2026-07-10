@@ -220,6 +220,19 @@ def build_vector_store(settings: Settings):
     return _cached(key, build)
 
 
+def build_lexical_store(settings: Settings):
+    """Build the sidecar FTS5 index used for exact semantic recall."""
+    path = str(settings.paths.fts_path)
+    key = ("lexical_store", "fts5", path)
+
+    def build():
+        from segrag.indexing.fts_store import SQLiteFTSStore
+
+        return SQLiteFTSStore(path)
+
+    return _cached(key, build)
+
+
 # ---------------------------------------------------------------------------
 # Answerer
 # ---------------------------------------------------------------------------

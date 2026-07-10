@@ -11,9 +11,11 @@ from typing import Any
 
 import numpy as np
 
+from segrag.core.logging import get_logger
 from segrag.indexing.base import VectorHit
 
 COLLECTIONS = ("image_text", "image_visual", "region_text", "region_visual")
+_log = get_logger("segrag.indexing.chroma")
 
 
 class ChromaVectorStore:
@@ -58,17 +60,23 @@ class ChromaVectorStore:
         top_k: int,
         filters: dict | None = None,
     ) -> list[VectorHit]:
+        if top_k <= 0:
+            return []
+        available = self.count(collection)
+        if available <= 0:
+            return []
         vec_list = vector.tolist() if hasattr(vector, "tolist") else list(vector)
         kwargs: dict[str, Any] = {
             "query_embeddings": [vec_list],
-            "n_results": top_k,
+            "n_results": min(top_k, available),
             "include": ["metadatas", "documents", "distances"],
         }
         if filters:
             kwargs["where"] = filters
         try:
             res = self._col(collection).query(**kwargs)
-        except Exception:
+        except Exception as exc:
+            _log.warning("chroma.query_failed", collection=collection, error=str(exc))
             return []
 
         hits: list[VectorHit] = []

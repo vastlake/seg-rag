@@ -82,11 +82,26 @@ async def get_db() -> AsyncIterator[AsyncSession]:
 
 
 async def init_db() -> None:
-    """Create all tables. Used at startup until Alembic is wired up."""
+    """Create tables and apply the small backwards-compatible bootstrap migration."""
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_legacy_columns)
     _log.info("db.schema.created")
+
+
+def _ensure_legacy_columns(connection) -> None:
+    """Keep existing SQLite installations readable before Alembic is introduced."""
+    if connection.dialect.name != "sqlite":
+        return
+    columns = {
+        row[1]
+        for row in connection.exec_driver_sql("PRAGMA table_info(images)").fetchall()
+    }
+    if "semantic_attributes" not in columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE images ADD COLUMN semantic_attributes JSON DEFAULT '{}'"
+        )
 
 
 async def drop_all() -> None:

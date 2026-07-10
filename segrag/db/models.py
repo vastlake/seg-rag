@@ -72,6 +72,7 @@ class Image(Base):
 
     # Semantic
     global_caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    semantic_attributes: Mapped[dict] = mapped_column(JSON, default=dict)
     model_version: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Lifecycle

@@ -43,6 +43,7 @@ class ImageRead(BaseModel):
     source: str | None
     user_tags: list[str]
     global_caption: str | None
+    semantic_attributes: dict[str, Any] = Field(default_factory=dict)
     model_version: str | None
     status: ImageStatus
     error_message: str | None
