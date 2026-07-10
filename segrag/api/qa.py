@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from segrag.captioning.sanitize import sanitize_caption
 from segrag.core.config import get_settings
 from segrag.core.ids import new_id
 from segrag.core.logging import get_logger
@@ -97,8 +98,8 @@ async def qa(req: QARequest) -> dict[str, Any]:
             "image_id": c.image_id,
             "region_id": c.region_id,
             "bbox": c.bbox,
-            "caption": c.caption,
-            "reason": c.reason,
+            "caption": sanitize_caption(c.caption),
+            "reason": sanitize_caption(c.reason),
             "crop_url": c.crop_url,
             "image_url": c.image_url,
         }

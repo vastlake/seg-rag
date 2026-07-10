@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from segrag.captioning.sanitize import sanitize_caption
 from segrag.core.config import get_settings
 from segrag.core.logging import get_logger
 from segrag.db import (
@@ -141,7 +142,7 @@ async def list_images(
                 "file_name": img.file_name,
                 "thumbnail_url": _thumbnail_url(img.image_id),
                 "image_url": _image_url(img.image_id, ext),
-                "global_caption": img.global_caption,
+                "global_caption": sanitize_caption(img.global_caption),
                 "status": img.status.value,
                 "source": img.source,
                 "user_tags": img.user_tags,
@@ -178,7 +179,7 @@ async def get_image(
         "thumbnail_url": _thumbnail_url(img.image_id),
         "width": img.width,
         "height": img.height,
-        "global_caption": img.global_caption,
+        "global_caption": sanitize_caption(img.global_caption),
         "status": img.status.value,
         "source": img.source,
         "user_tags": img.user_tags,
@@ -192,7 +193,7 @@ async def get_image(
                 "area_ratio": r.area_ratio,
                 "confidence": r.confidence,
                 "category": r.category,
-                "caption": r.caption,
+                "caption": sanitize_caption(r.caption),
                 "tags": r.tags,
                 "position": r.position,
                 "crop_url": _crop_url(r.region_id),

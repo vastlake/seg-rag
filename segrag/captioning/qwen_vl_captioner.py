@@ -190,19 +190,47 @@ class QwenVLCaptioner:
 
 # ---------------------------------------------------------------------------
 def _split_caption_and_json(text: str) -> tuple[str, dict]:
-    """Split a Qwen response into prose and the trailing JSON block (if any)."""
-    # Find a {...} block at the end (greedy)
-    match = re.search(r"\{[^{}]*\}\s*$", text, re.DOTALL)
-    if match:
-        json_str = match.group(0)
-        prose = text[: match.start()].strip()
-        try:
-            parsed = json.loads(json_str)
-            if isinstance(parsed, dict):
-                return prose, parsed
-        except json.JSONDecodeError:
-            pass
-    return text.strip(), {}
+    """Split a model response into prose and the trailing JSON block (if any).
+
+    Uses brace-counting to handle nested JSON objects correctly (e.g.
+    ``{"tags": [...], "attributes": {"color": "blue"}}``). The function
+    scans from the end of the string to find a well-formed JSON object.
+    """
+    text = text.strip()
+    if not text:
+        return text, {}
+
+    # Find the last closing brace.
+    last_brace = text.rfind("}")
+    if last_brace == -1:
+        return text, {}
+
+    # Walk backward from the last brace to find its matching opening brace.
+    depth = 0
+    start_brace = -1
+    for i in range(last_brace, -1, -1):
+        ch = text[i]
+        if ch == "}":
+            depth += 1
+        elif ch == "{":
+            depth -= 1
+            if depth == 0:
+                start_brace = i
+                break
+
+    if start_brace == -1:
+        return text, {}
+
+    json_str = text[start_brace : last_brace + 1]
+    try:
+        parsed = json.loads(json_str)
+        if isinstance(parsed, dict):
+            prose = text[:start_brace].strip()
+            return prose, parsed
+    except json.JSONDecodeError:
+        pass
+
+    return text, {}
 
 
 def _fallback_tags(caption: str) -> list[str]:

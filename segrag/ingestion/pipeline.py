@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from segrag.captioning.sanitize import sanitize_caption
 from segrag.core.config import get_settings
 from segrag.core.exceptions import IngestionError
 from segrag.core.ids import new_id
@@ -198,7 +199,7 @@ async def _enrich_image(*, image_id: str, image_path: Path) -> int:
     if captioner is not None:
         try:
             res = captioner.caption_image(str(image_path))
-            global_caption = res.caption
+            global_caption = sanitize_caption(res.caption)
             global_tags = list(res.tags or [])
             async with session_scope() as session:
                 await ImageRepository(session).update_caption(
@@ -261,7 +262,7 @@ async def _enrich_image(*, image_id: str, image_path: Path) -> int:
                         res = captioner.caption_region(
                             str(image_path), str(crop_path), list(bbox)
                         )
-                        caption = res.caption
+                        caption = sanitize_caption(res.caption)
                         tags = list(res.tags or [])
                         category = res.category
                     except Exception as e:

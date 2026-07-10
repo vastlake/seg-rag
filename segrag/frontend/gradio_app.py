@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from segrag.core.config import get_settings
 from segrag.core.logging import get_logger, setup_logging
+from segrag.captioning.sanitize import sanitize_caption
 from segrag.frontend import api_client
 
 PHASE_NOT_READY = "🛠️ This tab is not yet wired up. It will be implemented in a later phase."
@@ -200,7 +201,7 @@ def _gallery_tab() -> None:
         else:
             overlay_img = _draw_overlay(original, regions)
 
-        caption = detail.get("global_caption") or "_(no caption)_"
+        caption = sanitize_caption(detail.get("global_caption")) or "_(no caption)_"
         meta = (
             f"**{detail.get('file_name')}**  ·  {detail.get('width')}×{detail.get('height')}  ·  "
             f"status: `{detail.get('status')}`  ·  regions: {len(regions)}\n\n"
@@ -211,7 +212,7 @@ def _gallery_tab() -> None:
                 r.get("region_id"),
                 str(r.get("bbox")),
                 round(float(r.get("area_ratio") or 0.0), 4),
-                r.get("caption") or "",
+                sanitize_caption(r.get("caption")) or "",
                 ", ".join(r.get("tags") or []),
             ]
             for r in regions
@@ -288,7 +289,7 @@ def _search_tab() -> None:
         rows = []
         for i, r in enumerate(results, start=1):
             url = r.get("crop_url") or r.get("image_url") or r.get("thumbnail_url")
-            label = f"{i}. {r.get('caption') or r.get('image_id')} (score={r.get('score'):.3f})"
+            label = f"{i}. {sanitize_caption(r.get('caption')) or r.get('image_id')} (score={r.get('score'):.3f})"
             gallery_items.append((api_client.assets_url(url), label))
             rows.append(
                 [
@@ -296,8 +297,8 @@ def _search_tab() -> None:
                     r.get("image_id"),
                     r.get("region_id"),
                     round(float(r.get("score") or 0.0), 4),
-                    r.get("caption") or "",
-                    r.get("reason") or "",
+                    sanitize_caption(r.get("caption")) or "",
+                    sanitize_caption(r.get("reason")) or "",
                 ]
             )
         msg = f"**{len(results)} results** for `{q}` · strategy=`{strat}` · top_k={int(k)}"
@@ -337,8 +338,8 @@ def _qa_tab() -> None:
                 c.get("image_id"),
                 c.get("region_id"),
                 str(c.get("bbox")),
-                c.get("caption") or "",
-                c.get("reason") or "",
+                sanitize_caption(c.get("caption")) or "",
+                sanitize_caption(c.get("reason")) or "",
             ]
             for c in citations
         ]

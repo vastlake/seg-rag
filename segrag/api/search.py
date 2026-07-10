@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from segrag.captioning.sanitize import sanitize_caption
 from segrag.core.config import get_settings
 from segrag.core.ids import new_id
 from segrag.core.logging import get_logger
@@ -64,9 +65,9 @@ async def search(req: SearchRequest) -> dict[str, Any]:
             "crop_url": r.crop_url,
             "mask_url": r.mask_url,
             "bbox": r.bbox,
-            "caption": r.caption,
+            "caption": sanitize_caption(r.caption),
             "tags": r.tags,
-            "reason": r.reason,
+            "reason": sanitize_caption(r.reason),
         }
         for r in results
     ]
