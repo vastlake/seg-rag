@@ -23,7 +23,8 @@ def _make_test_image(path: Path, w=300, h=200) -> Path:
 async def api_client(tmp_path: Path):
     """Provide a TestClient wired to an isolated app instance with seeded data."""
     from segrag.core.config import reset_settings_cache
-    from segrag.db import drop_all, init_db, init_engine as db_init_engine, reset_engine
+    from segrag.db import drop_all, init_db, reset_engine
+    from segrag.db import init_engine as db_init_engine
 
     data_dir = tmp_path / "data"
     prev = os.environ.get("SEGRAG_DATA_DIR")
@@ -42,8 +43,9 @@ async def api_client(tmp_path: Path):
     db_init_engine(settings.database_url)
     await init_db()
 
-    from segrag.main import create_app
     from fastapi.testclient import TestClient
+
+    from segrag.main import create_app
 
     app = create_app()
 
@@ -64,6 +66,7 @@ async def api_client(tmp_path: Path):
         yield {
             "client": client,
             "image_id": image_id,
+            "seed_path": str(img),
         }
 
     await drop_all()
@@ -88,7 +91,7 @@ def test_list_images_returns_items(api_client):
     item = body["items"][0]
     assert item["image_id"].startswith("img_")
     assert item["status"] == "done"
-    assert item["region_count"] >= 3  # Mock segmenter 3×2 grid + center
+    assert item["region_count"] >= 3  # Mock segmenter 3x2 grid + center
 
 
 def test_get_image_detail(api_client):
@@ -161,7 +164,7 @@ def test_search_empty_query_handled(api_client):
 # =============================================================================
 def test_qa_returns_answer_and_citations(api_client):
     client = api_client["client"]
-    resp = client.post("/api/qa", json={"question": "what is in this image?", "top_k": 5})
+    resp = client.post("/api/qa", json={"question": "what is in this imagex", "top_k": 5})
     assert resp.status_code == 200
     body = resp.json()
     assert len(body["answer"]) > 0
@@ -185,7 +188,7 @@ def test_qa_scoped_to_image(api_client):
     image_id = api_client["image_id"]
     resp = client.post(
         "/api/qa",
-        json={"question": "what is this?", "image_id": image_id, "top_k": 3},
+        json={"question": "what is thisx", "image_id": image_id, "top_k": 3},
     )
     assert resp.status_code == 200
 
@@ -216,3 +219,68 @@ def test_delete_nonexistent(api_client):
     client = api_client["client"]
     resp = client.delete("/api/images/img_fake_000000")
     assert resp.status_code == 404
+
+
+# =============================================================================
+# POST /api/search/by-image
+# =============================================================================
+def test_image_search_uploaded_reference_returns_visual_matches(api_client):
+    client = api_client["client"]
+    with open(api_client["seed_path"], "rb") as handle:
+        response = client.post(
+            "/api/search/by-image",
+            files={"file": ("reference.jpg", handle, "image/jpeg")},
+            data={"mode": "hybrid", "top_k": "5"},
+        )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["query"]["kind"] == "uploaded_image"
+    assert body["mode"] == "hybrid"
+    assert body["results"]
+    assert body["results"][0]["image_id"] == api_client["image_id"]
+    assert body["results"][0]["match_type"] in {"image_visual", "region_visual"}
+
+
+def test_image_search_accepts_roi(api_client):
+    client = api_client["client"]
+    with open(api_client["seed_path"], "rb") as handle:
+        response = client.post(
+            "/api/search/by-image",
+            files={"file": ("reference.jpg", handle, "image/jpeg")},
+            data={"mode": "region", "top_k": "5", "roi": "[0, 0, 100, 100]"},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["query"]["roi"] == [0, 0, 100, 100]
+
+
+def test_image_search_rejects_unknown_mode(api_client):
+    client = api_client["client"]
+    with open(api_client["seed_path"], "rb") as handle:
+        response = client.post(
+            "/api/search/by-image",
+            files={"file": ("reference.jpg", handle, "image/jpeg")},
+            data={"mode": "invalid", "top_k": "5"},
+        )
+    assert response.status_code == 422
+
+
+def test_stored_image_visual_search_endpoint(api_client):
+    client = api_client["client"]
+    response = client.post(
+        f"/api/search/by-image-id/{api_client['image_id']}",
+        json={"mode": "hybrid", "top_k": 5},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["query"]["kind"] == "stored_image"
+
+
+def test_stored_region_visual_search_endpoint(api_client):
+    client = api_client["client"]
+    detail = client.get(f"/api/images/{api_client['image_id']}").json()
+    region_id = detail["regions"][0]["region_id"]
+    response = client.post(
+        f"/api/search/by-region-id/{region_id}",
+        json={"mode": "region", "top_k": 5},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["query"]["kind"] == "stored_region"

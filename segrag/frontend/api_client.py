@@ -107,6 +107,58 @@ def search(
 
 
 # ---------------------------------------------------------------------------
+# Visual image search
+# ---------------------------------------------------------------------------
+def search_by_image(
+    file_path: str,
+    *,
+    top_k: int = 10,
+    mode: str = "hybrid",
+    roi: str | None = None,
+    filters: str | None = None,
+) -> dict:
+    """Upload a temporary reference image for visual image/region retrieval."""
+    path = Path(file_path)
+    data = {"mode": mode, "top_k": str(top_k)}
+    if roi:
+        data["roi"] = roi
+    if filters:
+        data["filters"] = filters
+    with _client() as c, path.open("rb") as handle:
+        response = c.post(
+            "/api/search/by-image",
+            files={"file": (path.name, handle, _guess_mime(path.suffix))},
+            data=data,
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+def search_by_image_id(
+    image_id: str, *, top_k: int = 10, mode: str = "hybrid", exclude_self: bool = True
+) -> dict:
+    with _client() as c:
+        response = c.post(
+            f"/api/search/by-image-id/{image_id}",
+            json={"top_k": top_k, "mode": mode, "exclude_self": exclude_self},
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+def search_by_region_id(
+    region_id: str, *, top_k: int = 10, mode: str = "hybrid", exclude_self: bool = True
+) -> dict:
+    with _client() as c:
+        response = c.post(
+            f"/api/search/by-region-id/{region_id}",
+            json={"top_k": top_k, "mode": mode, "exclude_self": exclude_self},
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+# ---------------------------------------------------------------------------
 # QA (used in Phase 6)
 # ---------------------------------------------------------------------------
 def qa(question: str, *, image_id: str | None = None, top_k: int = 5) -> dict:

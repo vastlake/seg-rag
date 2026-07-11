@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import numpy as np
 
@@ -33,4 +34,13 @@ class MockImageEmbedder:
     def embed_images(self, image_paths: list[str]) -> np.ndarray:
         if not image_paths:
             return np.zeros((0, self.dim), dtype=np.float32)
-        return np.stack([_hash_vector(p) for p in image_paths])
+        # Content-based identity makes copied/uploaded reference files retrieve
+        # the same asset in tests while still accepting synthetic paths.
+        identities: list[str] = []
+        for raw_path in image_paths:
+            path = Path(raw_path)
+            try:
+                identities.append(hashlib.sha256(path.read_bytes()).hexdigest())
+            except OSError:
+                identities.append(str(raw_path))
+        return np.stack([_hash_vector(identity) for identity in identities])

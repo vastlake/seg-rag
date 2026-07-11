@@ -170,7 +170,6 @@ def _gallery_tab() -> None:
             return None, "_No image selected._", [], gr.update(choices=[], value=None), None, "No image selected to delete."
         try:
             result = api_client.delete_image(image_id)
-            deleted = result.get("deleted", False)
             count = result.get("region_count", 0)
             info = f"Deleted image {image_id} + {count} regions."
         except Exception as e:
@@ -202,7 +201,7 @@ def _gallery_tab() -> None:
 
         caption = detail.get("global_caption") or "_(no caption)_"
         meta = (
-            f"**{detail.get('file_name')}**  ·  {detail.get('width')}×{detail.get('height')}  ·  "
+            f"**{detail.get('file_name')}**  ·  {detail.get('width')}x{detail.get('height')}  ·  "
             f"status: `{detail.get('status')}`  ·  regions: {len(regions)}\n\n"
             f"**Caption**: {caption}"
         )
@@ -306,11 +305,68 @@ def _search_tab() -> None:
     submit.click(_run, inputs=[query, strategy, top_k], outputs=[out_md, out_gallery, out_table])
 
 
+
+def _image_search_tab() -> None:
+    gr.Markdown("## xxx xxx")
+    gr.Markdown("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+    with gr.Row():
+        reference = gr.File(label="Reference image", type="filepath", file_count="single", scale=4)
+        mode = gr.Radio(
+            choices=["image", "region", "hybrid"],
+            value="hybrid",
+            label="Search mode",
+            scale=2,
+        )
+    top_k = gr.Slider(1, 30, value=10, step=1, label="top_k")
+    submit = gr.Button("Find similar assets", variant="primary")
+    out_md = gr.Markdown()
+    out_gallery = gr.Gallery(label="Visual matches", columns=4, height=420, allow_preview=True)
+    out_table = gr.Dataframe(
+        headers=["rank", "match_type", "image_id", "region_id", "score", "caption", "reason"],
+        label="Match details",
+        interactive=False,
+        wrap=True,
+    )
+
+    def _run(file_path, selected_mode, k):
+        if not file_path:
+            return "_Select a reference image first._", [], []
+        try:
+            data = api_client.search_by_image(file_path, top_k=int(k), mode=selected_mode)
+        except Exception as exc:
+            return f"Error: {_err(exc)}", [], []
+        results = data.get("results", [])
+        gallery_items = []
+        rows = []
+        for rank, result in enumerate(results, start=1):
+            url = result.get("crop_url") or result.get("image_url") or result.get("thumbnail_url")
+            label = (
+                f"{rank}. {result.get('match_type', 'visual')} x "
+                f"{result.get('caption') or result.get('image_id')} "
+                f"(score={float(result.get('score') or 0):.3f})"
+            )
+            if url:
+                gallery_items.append((api_client.assets_url(url), label))
+            rows.append([
+                rank,
+                result.get("match_type", ""),
+                result.get("image_id"),
+                result.get("region_id"),
+                round(float(result.get("score") or 0.0), 4),
+                result.get("caption") or "",
+                result.get("reason") or "",
+            ])
+        message = f"**{len(results)} visual matches** x mode=`{selected_mode}` x top_k={int(k)}"
+        return message, gallery_items, rows
+
+    submit.click(_run, inputs=[reference, mode, top_k], outputs=[out_md, out_gallery, out_table])
+
+
 def _qa_tab() -> None:
     gr.Markdown("## 💬 QA")
     gr.Markdown("Ask a question about the asset library. Answers must cite region evidence.")
     with gr.Row():
-        question = gr.Textbox(label="Question", placeholder="这张图里哪些区域适合用作图标素材?", scale=4)
+        question = gr.Textbox(label="Question", placeholder="这张图里哪些区域适合用作图标素材x", scale=4)
         image_id = gr.Textbox(label="Restrict to image_id (optional)", scale=2)
     top_k = gr.Slider(1, 15, value=5, step=1, label="top_k evidence")
     submit = gr.Button("Ask", variant="primary")
@@ -381,6 +437,8 @@ def build_ui() -> gr.Blocks:
                 _gallery_tab()
             with gr.Tab("Search"):
                 _search_tab()
+            with gr.Tab("Image Search"):
+                _image_search_tab()
             with gr.Tab("QA"):
                 _qa_tab()
             with gr.Tab("Eval"):
