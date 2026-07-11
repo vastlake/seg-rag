@@ -9,7 +9,7 @@
 # Transformers ecosystem
 transformers>=4.45.0
 accelerate>=0.34.0
-bitsandbytes>=0.43.0
+bitsandbytes>=0.46.1
 sentencepiece>=0.2.0
 einops>=0.8.0
 
