@@ -18,9 +18,11 @@ schema: {"scene_summary":"complete summary","main_objects":["object"],"tags":["k
 scene_summary and main_objects are required. Include real objects such as people, animals, logos, buttons, charts, or title text when present.
 Do not use task-description phrases like "searchable asset library" as tag values."""
 
-_REGION_PROMPT = """You are annotating a segmented image region for a searchable asset library. Output exactly one valid JSON object, with no Markdown or explanation.
+_REGION_PROMPT = """The first image is the full scene. The second image is a cropped region from it.
+Describe ONLY the region in the second image, using the first image for spatial context.
+Output exactly one valid JSON object, with no Markdown or explanation.
 schema: {"caption":"complete summary","object_name":"object","tags":["keyword"]}
-caption and object_name are required. Do not claim whole-image objects that are absent from the region.
+caption and object_name are required. Do not claim whole-image objects that are absent from the cropped region.
 Do not use task-description phrases like "searchable asset library" as tag values."""
 
 _RETRY_SUFFIX = "\nThe prior response did not satisfy the JSON schema. Output only one valid JSON object with double-quoted keys and values; the required summary must be non-empty."
@@ -86,18 +88,18 @@ class QwenVLCaptioner:
         position: str = "",
         global_caption: str = "",
     ) -> CaptionResult:
-        del image_path, bbox
+        del bbox
         prompt = _REGION_PROMPT
         if global_caption:
             prompt += "\nWhole-image context (use only to judge the region role): " + global_caption[:600]
-        return self._caption_with_harness(crop_path, prompt, "region")
+        return self._caption_with_harness(crop_path, prompt, "region", second_image_path=image_path)
 
-    def _caption_with_harness(self, image_path: str, prompt: str, kind: str) -> CaptionResult:
-        raw = self._generate(image_path, prompt)
+    def _caption_with_harness(self, image_path: str, prompt: str, kind: str, second_image_path: str | None = None) -> CaptionResult:
+        raw = self._generate(image_path, prompt, second_image_path=second_image_path)
         parsed = parse_semantic_response(raw, kind)
         status = "valid"
         if not parsed.valid:
-            raw = self._generate(image_path, prompt + _RETRY_SUFFIX)
+            raw = self._generate(image_path, prompt + _RETRY_SUFFIX, second_image_path=second_image_path)
             parsed = parse_semantic_response(raw, kind)
             status = "retry_valid" if parsed.valid else "fallback"
         if parsed.valid:
@@ -115,19 +117,25 @@ class QwenVLCaptioner:
         data["semantic_raw_response"] = raw[:4000]
         return CaptionResult(caption=caption, tags=tags, category=category, attributes=data, model_version=self.model_version)
 
-    def _generate(self, image_path: str, prompt: str) -> str:
+    def _generate(self, image_path: str, prompt: str, second_image_path: str | None = None) -> str:
         try:
             import torch
             from PIL import Image
         except ImportError as exc:
             raise CaptionError("torch / PIL required") from exc
+        images = []
+        if second_image_path:
+            with Image.open(second_image_path) as opened:
+                images.append(opened.convert("RGB"))
         with Image.open(image_path) as opened:
-            image = opened.convert("RGB")
-            messages = [{"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": prompt}]}]
-            text = self.processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
-            inputs = self.processor(text=[text], images=[image], return_tensors="pt").to(self.model.device)
-            with torch.no_grad():
-                output = self.model.generate(**inputs, max_new_tokens=self._max_new_tokens, do_sample=False)
+            images.append(opened.convert("RGB"))
+        content = [{"type": "image", "image": img} for img in images]
+        content.append({"type": "text", "text": prompt})
+        messages = [{"role": "user", "content": content}]
+        text = self.processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
+        inputs = self.processor(text=[text], images=images, return_tensors="pt").to(self.model.device)
+        with torch.no_grad():
+            output = self.model.generate(**inputs, max_new_tokens=self._max_new_tokens, do_sample=False)
         prompt_len = inputs.input_ids.shape[1]
         return self.processor.batch_decode(output[:, prompt_len:], skip_special_tokens=True)[0].strip()
 
