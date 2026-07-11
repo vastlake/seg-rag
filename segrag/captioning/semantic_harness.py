@@ -85,7 +85,15 @@ def semantic_tags(data: dict[str, Any]) -> list[str]:
         values.extend(_as_list(data.get(key)))
     for key in ("category", "object_name", "region_role"):
         value = _clean_text(data.get(key))
-        if value:
+        if not value:
+            continue
+        if value.startswith("[") and value.endswith("]"):
+            # object_name may be a Python list literal when Qwen outputs an array
+            for item in value[1:-1].split(","):
+                item = item.strip().strip("'\"")
+                if item:
+                    values.append(item)
+        else:
             values.append(value)
     return _dedupe(values)[:_MAX_LIST_ITEMS]
 
@@ -122,7 +130,10 @@ def _normalize_region(payload: dict[str, Any]) -> dict[str, Any]:
     }
     if not data["caption"] and data["object_name"]:
         data["caption"] = data["object_name"]
-    data["tags"] = _dedupe([*data["tags"], data["object_name"], *data["attributes"], *data["colors"]])
+    _obj_items = [data["object_name"]]
+    if isinstance(data["object_name"], str) and data["object_name"].startswith("[") and data["object_name"].endswith("]"):
+        _obj_items = [x.strip().strip("'\"") for x in data["object_name"][1:-1].split(",") if x.strip()]
+    data["tags"] = _dedupe([*data["tags"], *_obj_items, *data["attributes"], *data["colors"]])
     return data
 
 
