@@ -1,4 +1,4 @@
-"""Gradio frontend with 5 tabs: Upload / Gallery / Search / QA / Eval.
+"""Gradio frontend with 3 tabs: Upload / Gallery / Search.
 
 The frontend is a thin client over the FastAPI backend (``api_client.py``).
 Make sure the backend is running at ``$SEGRAG_API_BASE`` (default
@@ -362,64 +362,6 @@ def _image_search_tab() -> None:
     submit.click(_run, inputs=[reference, mode, top_k], outputs=[out_md, out_gallery, out_table])
 
 
-def _qa_tab() -> None:
-    gr.Markdown("## 💬 QA")
-    gr.Markdown("Ask a question about the asset library. Answers must cite region evidence.")
-    with gr.Row():
-        question = gr.Textbox(label="Question", placeholder="这张图里哪些区域适合用作图标素材x", scale=4)
-        image_id = gr.Textbox(label="Restrict to image_id (optional)", scale=2)
-    top_k = gr.Slider(1, 15, value=5, step=1, label="top_k evidence")
-    submit = gr.Button("Ask", variant="primary")
-    answer_md = gr.Markdown()
-    citations_table = gr.Dataframe(
-        headers=["image_id", "region_id", "bbox", "caption", "reason"],
-        label="Citations",
-        interactive=False,
-        wrap=True,
-    )
-    citation_gallery = gr.Gallery(label="Cited regions", columns=4, height=240)
-
-    def _run(q, img_id, k):
-        if not q:
-            return "_Empty question._", [], []
-        try:
-            data = api_client.qa(q, image_id=img_id or None, top_k=int(k))
-        except Exception as e:
-            return f"Error: {_err(e)}", [], []
-        answer = data.get("answer") or "_(no answer)_"
-        citations = data.get("citations", [])
-        rows = [
-            [
-                c.get("image_id"),
-                c.get("region_id"),
-                str(c.get("bbox")),
-                c.get("caption") or "",
-                c.get("reason") or "",
-            ]
-            for c in citations
-        ]
-        gallery = [
-            (api_client.assets_url(c.get("crop_url") or c.get("image_url")), c.get("region_id") or "")
-            for c in citations
-            if c.get("crop_url") or c.get("image_url")
-        ]
-        return f"**Answer**: {answer}", rows, gallery
-
-    submit.click(_run, inputs=[question, image_id, top_k], outputs=[answer_md, citations_table, citation_gallery])
-
-
-def _eval_tab() -> None:
-    gr.Markdown("## 📊 Eval")
-    gr.Markdown(
-        "Run benchmark from the CLI:\n\n"
-        "```bash\n"
-        "python scripts/run_eval.py --query-file data/eval/queries.jsonl\n"
-        "```\n\n"
-        "Reports land in `data/eval/report_{timestamp}.md` and compare "
-        "`image_only`, `region_only`, and `hybrid_region` strategies."
-    )
-
-
 def build_ui() -> gr.Blocks:
     settings = get_settings()
     with gr.Blocks(title="Seg-RAG", theme=gr.themes.Soft()) as demo:
@@ -439,10 +381,6 @@ def build_ui() -> gr.Blocks:
                 _search_tab()
             with gr.Tab("Image Search"):
                 _image_search_tab()
-            with gr.Tab("QA"):
-                _qa_tab()
-            with gr.Tab("Eval"):
-                _eval_tab()
     return demo
 
 
