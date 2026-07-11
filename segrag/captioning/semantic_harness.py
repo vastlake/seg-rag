@@ -83,7 +83,7 @@ def semantic_tags(data: dict[str, Any]) -> list[str]:
     values: list[str] = []
     for key in ("tags", "main_objects", "visual_elements", "colors", "style", "possible_usages"):
         values.extend(_as_list(data.get(key)))
-    for key in ("category", "object_name", "region_role"):
+    for key in ("object_name", "region_role"):
         value = _clean_text(data.get(key))
         if not value:
             continue
@@ -103,16 +103,16 @@ def _normalize_image(payload: dict[str, Any]) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "scene_summary": _clean_text(payload.get("scene_summary") or payload.get("caption") or payload.get("description")),
         "main_objects": _as_list(payload.get("main_objects") or payload.get("objects")),
-        "visual_elements": _as_list(payload.get("visual_elements") or payload.get("elements")),
-        "style": _as_list(payload.get("style") or payload.get("styles")),
-        "colors": _as_list(payload.get("colors") or payload.get("color")),
-        "layout": _clean_text(payload.get("layout") or payload.get("composition")),
-        "ocr_text": _as_list(payload.get("ocr_text") or payload.get("text")),
-        "possible_usages": _as_list(payload.get("possible_usages") or payload.get("usage")),
+        "visual_elements": [],
+        "style": [],
+        "colors": [],
+        "layout": "",
+        "ocr_text": [],
+        "possible_usages": [],
         "tags": _as_list(payload.get("tags")),
-        "category": _clean_text(payload.get("category")) or "other",
+        "category": "other",
     }
-    data["tags"] = _dedupe([*data["tags"], *data["main_objects"], *data["visual_elements"], *data["colors"]])
+    data["tags"] = _dedupe([*data["tags"], *data["main_objects"]])
     return data
 
 
@@ -121,12 +121,12 @@ def _normalize_region(payload: dict[str, Any]) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "caption": _clean_text(payload.get("caption") or payload.get("region_summary") or payload.get("description")),
         "object_name": _clean_text(payload.get("object_name") or payload.get("object")),
-        "region_role": _clean_text(payload.get("region_role") or payload.get("role")),
-        "attributes": _as_list(payload.get("attributes")),
-        "colors": _as_list(payload.get("colors") or payload.get("color")),
-        "possible_usages": _as_list(payload.get("possible_usages") or payload.get("usage")),
+        "region_role": "",
+        "attributes": [],
+        "colors": [],
+        "possible_usages": [],
         "tags": _as_list(payload.get("tags")),
-        "category": _clean_text(payload.get("category")) or "other",
+        "category": "other",
     }
     if not data["caption"] and data["object_name"]:
         data["caption"] = data["object_name"]

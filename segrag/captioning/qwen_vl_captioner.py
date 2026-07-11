@@ -14,13 +14,13 @@ from segrag.core.logging import get_logger
 _log = get_logger("segrag.captioning.qwen")
 
 _GLOBAL_PROMPT = """You are annotating an image for a searchable asset library. Output exactly one valid JSON object, with no Markdown or explanation.
-schema: {"scene_summary":"complete summary","main_objects":["object"],"visual_elements":["element"],"style":["style"],"colors":["color"],"layout":"layout","ocr_text":["visible text"],"possible_usages":["usage"],"tags":["high-value retrieval term"],"category":"photo|illustration|diagram|chart|screenshot|design|other"}
-scene_summary is required. Include real objects such as people, animals, logos, buttons, charts, or title text when present.
+schema: {"scene_summary":"complete summary","main_objects":["object"],"tags":["keyword"]}
+scene_summary and main_objects are required. Include real objects such as people, animals, logos, buttons, charts, or title text when present.
 Do not use task-description phrases like "searchable asset library" as tag values."""
 
 _REGION_PROMPT = """You are annotating a segmented image region for a searchable asset library. Output exactly one valid JSON object, with no Markdown or explanation.
-schema: {"caption":"complete summary","object_name":"object","region_role":"subject|decoration|text|button|logo|background|chart","attributes":["attribute"],"colors":["color"],"possible_usages":["usage"],"tags":["high-value retrieval term"],"category":"photo|illustration|diagram|chart|screenshot|design|other"}
-caption is required. Do not claim whole-image objects that are absent from the region.
+schema: {"caption":"complete summary","object_name":"object","tags":["keyword"]}
+caption and object_name are required. Do not claim whole-image objects that are absent from the region.
 Do not use task-description phrases like "searchable asset library" as tag values."""
 
 _RETRY_SUFFIX = "\nThe prior response did not satisfy the JSON schema. Output only one valid JSON object with double-quoted keys and values; the required summary must be non-empty."
@@ -88,8 +88,6 @@ class QwenVLCaptioner:
     ) -> CaptionResult:
         del image_path, bbox
         prompt = _REGION_PROMPT
-        if position:
-            prompt += "\nRegion position: " + position
         if global_caption:
             prompt += "\nWhole-image context (use only to judge the region role): " + global_caption[:600]
         return self._caption_with_harness(crop_path, prompt, "region")
