@@ -1,4 +1,5 @@
-"""Gradio frontend with 3 tabs: Upload / Gallery / Search.
+
+"""Gradio frontend with 5 tabs: Upload / Gallery / Search / QA / Eval.
 
 The frontend is a thin client over the FastAPI backend (``api_client.py``).
 Make sure the backend is running at ``$SEGRAG_API_BASE`` (default
@@ -117,11 +118,22 @@ def _gallery_tab() -> None:
     refresh = gr.Button("Refresh")
     state = gr.State({"items": []})
 
+    PAGE_SIZE = 50
+    current_page = gr.State(value=1)
+
+    # 分页控件
+    with gr.Row():
+        prev_btn = gr.Button("◀ Previous")
+        page_info = gr.Markdown("Page 1 / 1")
+        next_btn = gr.Button("Next ▶")
+        jump_page = gr.Number(value=1, label="Go to", precision=0, minimum=1, step=1)
+        jump_btn = gr.Button("Jump")
+
     with gr.Row():
         gallery = gr.Gallery(
             label="Images",
-            columns=4,
-            height=380,
+            columns=5,
+            height=750,
             allow_preview=False,
             show_label=False,
         )
@@ -146,42 +158,88 @@ def _gallery_tab() -> None:
 
     region_dropdown = gr.Dropdown(label="Highlight region", choices=[], interactive=True)
     region_crop = gr.Image(label="Region crop", type="pil", height=240)
+    msg = gr.Markdown()
 
-    def _refresh():
+    def _load_all_images() -> tuple[dict, str]:
         try:
-            data = api_client.list_images(limit=200)
+            data = api_client.list_images(limit=10000)
         except Exception as e:
-            return [], gr.update(choices=[], value=None), {"items": []}, f"Error: {_err(e)}"
+            return {"items": []}, f"Error: {_err(e)}"
         items = data.get("items", [])
+        return {"items": items}, f"Loaded {len(items)} images."
+
+    def _update_display(state_dict: dict, page: int) -> tuple[list, dict, str, int]:
+        """
+        根据全部图片列表和页码，更新 gallery、image_dropdown、页码文本，并返回修正后的页码
+        """
+        items = state_dict.get("items", [])
+        total = len(items)
+        if total == 0:
+            return [], gr.update(choices=[], value=None), "Page 0 / 0", 1
+
+        total_pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+        page = max(1, min(page, total_pages))
+        start = (page - 1) * PAGE_SIZE
+        end = min(start + PAGE_SIZE, total)
+        page_items = items[start:end]
+
         gallery_rows = [
             (api_client.assets_url(i["thumbnail_url"]), f"{i['file_name']}\n[{i['status']}]")
-            for i in items
-            if i.get("thumbnail_url")
+            for i in page_items if i.get("thumbnail_url")
         ]
-        choices = [(f"{i['file_name']} ({i['image_id']})", i["image_id"]) for i in items]
-        msg = f"Loaded {len(items)} images."
-        return gallery_rows, gr.update(choices=choices, value=(choices[0][1] if choices else None)), {"items": items}, msg
+        choices = [(f"{i['file_name']} ({i['image_id']})", i["image_id"]) for i in page_items]
 
-    msg = gr.Markdown()
-    refresh.click(_refresh, outputs=[gallery, image_dropdown, state, msg])
+        # 强制清空当前选中（避免选中值不在新列表中）
+        dropdown_update = gr.update(choices=choices, value=None)
+        page_text = f"Page {page} / {total_pages}"
 
-    def _delete_image(image_id):
-        if not image_id:
-            return None, "_No image selected._", [], gr.update(choices=[], value=None), None, "No image selected to delete."
-        try:
-            result = api_client.delete_image(image_id)
-            count = result.get("region_count", 0)
-            info = f"Deleted image {image_id} + {count} regions."
-        except Exception as e:
-            info = f"Delete failed: {_err(e)}"
-        # Refresh gallery after delete
-        gal, dd, st, _ = _refresh()
-        return gal, dd, st, None, "_Deleted._", [], gr.update(choices=[], value=None), None, info
+        return gallery_rows, dropdown_update, page_text, page
 
-    delete_btn.click(
-        _delete_image,
-        inputs=[image_dropdown],
-        outputs=[gallery, image_dropdown, state, overlay, caption_md, region_table, region_dropdown, region_crop, msg],
+    # ---------- 事件处理 ----------
+    # 刷新：加载全部数据，重置页码为 1，更新显示
+    refresh.click(
+        fn=_load_all_images,
+        outputs=[state, msg]
+    ).then(
+        fn=lambda: 1,
+        outputs=[current_page]
+    ).then(
+        fn=_update_display,
+        inputs=[state, current_page],
+        outputs=[gallery, image_dropdown, page_info, current_page]   # 同时回写修正后的页码
+    )
+
+    # 上一页
+    prev_btn.click(
+        fn=lambda p: p - 1,
+        inputs=[current_page],
+        outputs=[current_page]
+    ).then(
+        fn=_update_display,
+        inputs=[state, current_page],
+        outputs=[gallery, image_dropdown, page_info, current_page]
+    )
+
+    # 下一页
+    next_btn.click(
+        fn=lambda p: p + 1,
+        inputs=[current_page],
+        outputs=[current_page]
+    ).then(
+        fn=_update_display,
+        inputs=[state, current_page],
+        outputs=[gallery, image_dropdown, page_info, current_page]
+    )
+
+    # 跳转
+    jump_btn.click(
+        fn=lambda p: p,
+        inputs=[jump_page],
+        outputs=[current_page]
+    ).then(
+        fn=_update_display,
+        inputs=[state, current_page],
+        outputs=[gallery, image_dropdown, page_info, current_page]
     )
 
     def _select_image(image_id, st):
@@ -201,7 +259,7 @@ def _gallery_tab() -> None:
 
         caption = detail.get("global_caption") or "_(no caption)_"
         meta = (
-            f"**{detail.get('file_name')}**  ·  {detail.get('width')}x{detail.get('height')}  ·  "
+            f"**{detail.get('file_name')}**  ·  {detail.get('width')}×{detail.get('height')}  ·  "
             f"status: `{detail.get('status')}`  ·  regions: {len(regions)}\n\n"
             f"**Caption**: {caption}"
         )
@@ -224,6 +282,35 @@ def _gallery_tab() -> None:
         outputs=[overlay, caption_md, region_table, region_dropdown, region_crop],
     )
 
+    def _delete_image(image_id):
+        if not image_id:
+            return None, "_No image selected._", [], gr.update(choices=[], value=None), None, "No image selected to delete."
+        try:
+            result = api_client.delete_image(image_id)
+            deleted = result.get("deleted", False)
+            count = result.get("region_count", 0)
+            info = f"Deleted image {image_id} + {count} regions."
+        except Exception as e:
+            info = f"Delete failed: {_err(e)}"
+
+        return info, None, "_No image selected._", [], gr.update(choices=[], value=None), None
+
+    delete_btn.click(
+        fn=_delete_image,
+        inputs=[image_dropdown],
+        outputs=[msg, overlay, caption_md, region_table, region_dropdown, region_crop]
+    ).then(
+        fn=_load_all_images,
+        outputs=[state, msg]
+    ).then(
+        fn=lambda: 1,
+        outputs=[current_page]
+    ).then(
+        fn=_update_display,
+        inputs=[state, current_page],
+        outputs=[gallery, image_dropdown, page_info, current_page]
+    )
+
     def _highlight(region_id, image_id):
         if not image_id:
             return None, None
@@ -241,6 +328,46 @@ def _gallery_tab() -> None:
                     crop_img = _fetch_image(api_client.assets_url(r.get("crop_url")))
                     break
         return overlay_img, crop_img
+
+    def _on_gallery_select(evt: gr.SelectData, state_dict: dict, page: int):
+        """Gallery click → find image_id → trigger detail view + sync dropdown."""
+        items = state_dict.get("items", [])
+        total = len(items)
+        if total == 0 or evt.index is None:
+            return (
+                gr.update(),
+                None,
+                "_No image selected._",
+                [],
+                gr.update(choices=[], value=None),
+                None,
+            )
+
+        total_pages = (total + PAGE_SIZE - 1) // PAGE_SIZE
+        page = max(1, min(page, total_pages))
+        start = (page - 1) * PAGE_SIZE
+        page_items = items[start : start + PAGE_SIZE]
+
+        idx = int(evt.index)
+        if idx < 0 or idx >= len(page_items):
+            return (
+                gr.update(),
+                None,
+                "_No image selected._",
+                [],
+                gr.update(choices=[], value=None),
+                None,
+            )
+
+        image_id = page_items[idx]["image_id"]
+        overlay_img, meta, rows, region_choices, _ = _select_image(image_id, state_dict)
+        return gr.update(value=image_id), overlay_img, meta, rows, region_choices, None
+
+    gallery.select(
+        fn=_on_gallery_select,
+        inputs=[state, current_page],
+        outputs=[image_dropdown, overlay, caption_md, region_table, region_dropdown, region_crop],
+    )
 
     region_dropdown.change(
         _highlight,
@@ -269,7 +396,7 @@ def _search_tab() -> None:
     out_md = gr.Markdown()
     out_gallery = gr.Gallery(label="Results", columns=4, height=420, allow_preview=True)
     out_table = gr.Dataframe(
-        headers=["rank", "image_id", "region_id", "fused score (0-1)", "caption", "reason"],
+        headers=["rank", "image_id", "region_id", "score", "caption", "reason"],
         label="Detail",
         interactive=False,
         wrap=True,
@@ -287,7 +414,7 @@ def _search_tab() -> None:
         rows = []
         for i, r in enumerate(results, start=1):
             url = r.get("crop_url") or r.get("image_url") or r.get("thumbnail_url")
-            label = f"{i}. {r.get('caption') or r.get('image_id')} (fused={r.get('score'):.3f})"
+            label = f"{i}. {r.get('caption') or r.get('image_id')} (score={r.get('score'):.3f})"
             gallery_items.append((api_client.assets_url(url), label))
             rows.append(
                 [
@@ -305,61 +432,62 @@ def _search_tab() -> None:
     submit.click(_run, inputs=[query, strategy, top_k], outputs=[out_md, out_gallery, out_table])
 
 
-
-def _image_search_tab() -> None:
-    gr.Markdown("## xxx xxx")
-    gr.Markdown("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+def _qa_tab() -> None:
+    gr.Markdown("## 💬 QA")
+    gr.Markdown("Ask a question about the asset library. Answers must cite region evidence.")
     with gr.Row():
-        reference = gr.File(label="Reference image", type="filepath", file_count="single", scale=4)
-        mode = gr.Radio(
-            choices=["image", "region", "hybrid"],
-            value="hybrid",
-            label="Search mode",
-            scale=2,
-        )
-    top_k = gr.Slider(1, 30, value=10, step=1, label="top_k")
-    submit = gr.Button("Find similar assets", variant="primary")
-    out_md = gr.Markdown()
-    out_gallery = gr.Gallery(label="Visual matches", columns=4, height=420, allow_preview=True)
-    out_table = gr.Dataframe(
-        headers=["rank", "match_type", "image_id", "region_id", "fused score (0-1)", "caption", "reason"],
-        label="Match details",
+        question = gr.Textbox(label="Question", placeholder="这张图里哪些区域适合用作图标素材?", scale=4)
+        image_id = gr.Textbox(label="Restrict to image_id (optional)", scale=2)
+    top_k = gr.Slider(1, 15, value=5, step=1, label="top_k evidence")
+    submit = gr.Button("Ask", variant="primary")
+    answer_md = gr.Markdown()
+    citations_table = gr.Dataframe(
+        headers=["image_id", "region_id", "bbox", "caption", "reason"],
+        label="Citations",
         interactive=False,
         wrap=True,
     )
+    citation_gallery = gr.Gallery(label="Cited regions", columns=4, height=240)
 
-    def _run(file_path, selected_mode, k):
-        if not file_path:
-            return "_Select a reference image first._", [], []
+    def _run(q, img_id, k):
+        if not q:
+            return "_Empty question._", [], []
         try:
-            data = api_client.search_by_image(file_path, top_k=int(k), mode=selected_mode)
-        except Exception as exc:
-            return f"Error: {_err(exc)}", [], []
-        results = data.get("results", [])
-        gallery_items = []
-        rows = []
-        for rank, result in enumerate(results, start=1):
-            url = result.get("crop_url") or result.get("image_url") or result.get("thumbnail_url")
-            label = (
-                f"{rank}. {result.get('match_type', 'visual')} x "
-                f"{result.get('caption') or result.get('image_id')} "
-                f"(fused={float(result.get('score') or 0):.3f})"
-            )
-            if url:
-                gallery_items.append((api_client.assets_url(url), label))
-            rows.append([
-                rank,
-                result.get("match_type", ""),
-                result.get("image_id"),
-                result.get("region_id"),
-                round(float(result.get("score") or 0.0), 4),
-                result.get("caption") or "",
-                result.get("reason") or "",
-            ])
-        message = f"**{len(results)} visual matches** x mode=`{selected_mode}` x top_k={int(k)}"
-        return message, gallery_items, rows
+            data = api_client.qa(q, image_id=img_id or None, top_k=int(k))
+        except Exception as e:
+            return f"Error: {_err(e)}", [], []
+        answer = data.get("answer") or "_(no answer)_"
+        citations = data.get("citations", [])
+        rows = [
+            [
+                c.get("image_id"),
+                c.get("region_id"),
+                str(c.get("bbox")),
+                c.get("caption") or "",
+                c.get("reason") or "",
+            ]
+            for c in citations
+        ]
+        gallery = [
+            (api_client.assets_url(c.get("crop_url") or c.get("image_url")), c.get("region_id") or "")
+            for c in citations
+            if c.get("crop_url") or c.get("image_url")
+        ]
+        return f"**Answer**: {answer}", rows, gallery
 
-    submit.click(_run, inputs=[reference, mode, top_k], outputs=[out_md, out_gallery, out_table])
+    submit.click(_run, inputs=[question, image_id, top_k], outputs=[answer_md, citations_table, citation_gallery])
+
+
+def _eval_tab() -> None:
+    gr.Markdown("## 📊 Eval")
+    gr.Markdown(
+        "Run benchmark from the CLI:\n\n"
+        "```bash\n"
+        "python scripts/run_eval.py --query-file data/eval/queries.jsonl\n"
+        "```\n\n"
+        "Reports land in `data/eval/report_{timestamp}.md` and compare "
+        "`image_only`, `region_only`, and `hybrid_region` strategies."
+    )
 
 
 def build_ui() -> gr.Blocks:
@@ -379,8 +507,10 @@ def build_ui() -> gr.Blocks:
                 _gallery_tab()
             with gr.Tab("Search"):
                 _search_tab()
-            with gr.Tab("Image Search"):
-                _image_search_tab()
+            with gr.Tab("QA"):
+                _qa_tab()
+            with gr.Tab("Eval"):
+                _eval_tab()
     return demo
 
 
