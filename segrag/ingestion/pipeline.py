@@ -114,6 +114,7 @@ async def _enrich_image(
     """Create whole-image and region semantics, then index the same documents twice."""
     from segrag import factories
     from segrag.segmentation.postprocess import postprocess_regions, save_crop, save_mask
+    from segrag.segmentation.text_merge import merge_text_regions
 
     settings = get_settings()
     paths = settings.paths
@@ -164,6 +165,9 @@ async def _enrich_image(
             max_area_ratio=settings.segmentation.max_area_ratio,
             iou_threshold=settings.segmentation.nms_iou_threshold,
             max_regions=settings.segmentation.max_regions_per_image,
+            containment_threshold=settings.segmentation.containment_threshold,
+            cluster_iou_threshold=settings.segmentation.cluster_iou_threshold,
+            max_regions_per_cluster=settings.segmentation.max_regions_per_cluster,
         )
         from PIL import Image as PILImage
         with PILImage.open(image_path) as pil:
@@ -216,6 +220,21 @@ async def _enrich_image(
                     position=_bbox_position(bbox, img_w, img_h),
                     model_version=model_version,
                 ))
+
+    # ── Text-region merging: group fragmented letter regions into words ──
+    if region_payloads and captioner is not None:
+        try:
+            region_payloads = merge_text_regions(
+                region_payloads,
+                image_path=image_path,
+                captioner=captioner,
+                paths=paths,
+                img_w=img_w,
+                img_h=img_h,
+                global_caption=global_caption or "",
+            )
+        except Exception as exc:
+            _log.warning("ingest.text_merge_failed", error=str(exc))
 
     if region_payloads:
         async with session_scope() as session:

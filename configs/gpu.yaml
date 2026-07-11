@@ -55,6 +55,9 @@ segmentation:
   nms_iou_threshold: 0.8
   max_regions_per_image: 8
   crop_padding_ratio: 0.08
+  containment_threshold: 0.7
+  cluster_iou_threshold: 0.3
+  max_regions_per_cluster: 2
 server:
   host: 0.0.0.0
   port: 8000

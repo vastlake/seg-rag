@@ -80,6 +80,9 @@ class SegmentationSettings(BaseModel):
     nms_iou_threshold: float = 0.8
     max_regions_per_image: int = 30
     crop_padding_ratio: float = 0.08
+    containment_threshold: float = 0.0
+    cluster_iou_threshold: float = 0.0
+    max_regions_per_cluster: int = 0
 
 
 class ServerSettings(BaseModel):

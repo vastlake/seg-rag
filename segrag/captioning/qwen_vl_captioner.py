@@ -19,10 +19,24 @@ scene_summary and main_objects are required. Include real objects such as people
 Do not use task-description phrases like "searchable asset library" as tag values."""
 
 _REGION_PROMPT = """The first image is the full scene. The second image is a cropped region from it.
-Describe ONLY the region in the second image, using the first image for spatial context.
+Describe ONLY what is visibly present in the cropped second image.
+
+The first image is provided ONLY for spatial position context (e.g. "top-left of the scene").
+Never use the full image to guess or complete the crop's content — crops often show
+only a small fragment of a larger object.
+
+Rules:
+1. Fragment, not whole: If the crop shows only a stem on top of a vegetable,
+   the object_name is "stem" or "calyx", NOT the vegetable name.
+   Describe the visible fragment, not what it belongs to.
+2. Living beings first: When a crop contains BOTH a living being (person, animal,
+   cartoon character) AND an inanimate object (hat, bag, net, tool), the
+   object_name must be the living being, never the object it carries or wears.
+   Mention the object in the caption, but name the being as the primary object.
+
 Output exactly one valid JSON object, with no Markdown or explanation.
-schema: {"caption":"complete summary","object_name":"object","tags":["keyword"]}
-caption and object_name are required. Do not claim whole-image objects that are absent from the cropped region.
+schema: {"caption":"complete summary of visible content","object_name":"primary object","tags":["keyword"]}
+caption and object_name are required.
 Do not use task-description phrases like "searchable asset library" as tag values."""
 
 _RETRY_SUFFIX = "\nThe prior response did not satisfy the JSON schema. Output only one valid JSON object with double-quoted keys and values; the required summary must be non-empty."

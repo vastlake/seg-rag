@@ -2,14 +2,17 @@ from segrag.captioning.semantic_harness import fallback_semantics, parse_semanti
 
 
 def test_image_semantic_json_is_normalized():
+    # The simplified prompt schema (v1) only requests scene_summary,
+    # main_objects, and tags.  ``colors`` is no longer extracted from
+    # the model output — the normalizer initializes it as an empty list.
     raw = '''```json
-{"scene_summary":"blue dashboard with a save button","objects":["dashboard","button"],"colors":"blue, white","tags":["admin"]}
+{"scene_summary":"blue dashboard with a save button","objects":["dashboard","button"],"tags":["admin"]}
 ```'''
     result = parse_semantic_response(raw, "image")
     assert result.valid
     assert result.data["scene_summary"] == "blue dashboard with a save button"
     assert result.data["main_objects"] == ["dashboard", "button"]
-    assert result.data["colors"] == ["blue", "white"]
+    assert result.data["colors"] == []  # simplified schema no longer parses colors
     assert "dashboard" in semantic_tags(result.data)
 
 
