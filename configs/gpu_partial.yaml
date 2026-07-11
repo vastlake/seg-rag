@@ -1,0 +1,66 @@
+# Seg-RAG partial-GPU config: real SAM2 segmenter + real SigLIP image embedder.
+# Captioner / text embedder / answerer remain on mock or sentence-transformers
+# so this can run without Qwen-VL or BGE-M3 weights.
+#
+# Activate with:
+#   SEGRAG_CONFIG=configs/gpu_partial.yaml SEGRAG_STRICT_MODELS=1 \
+#     uvicorn segrag.main:app --host 0.0.0.0 --port 8000
+
+storage:
+  data_dir: data
+
+database:
+  url: null
+
+models:
+  # Real: SAM2 automatic mask generator on the A800
+  segmenter: sam2
+  segmenter_config:
+    checkpoint: models/facebook__sam2-hiera-large/sam2_hiera_large.pt
+    # The sam2 package registers its configs/ dir on Hydra's search path, so
+    # the project's existing path resolves automatically.
+    model_cfg: configs/sam2/sam2_hiera_l.yaml
+    device: cuda
+    points_per_side: 16          # 16 instead of 32 → ~4x fewer candidate masks
+    pred_iou_thresh: 0.85
+    stability_score_thresh: 0.92
+
+  # Mock captioner – produces template captions; no GPU model required
+  captioner: mock
+
+  # Use sentence-transformers/all-MiniLM-L6-v2 (already cached on this box).
+  text_embedder: sentence_transformers
+
+  # Real: SigLIP image embedder on the A800
+  image_embedder: siglip
+  image_embedder_config:
+    model_path: models/google__siglip-base-patch16-384
+    device: cuda
+
+  # Mock answerer (Qwen-VL not downloaded)
+  answerer: mock
+
+retrieval:
+  default_strategy: hybrid_region
+  top_k_image: 20
+  top_k_region: 50
+  final_top_k: 10
+  weights:
+    image_text: 0.25
+    image_visual: 0.10
+    region_text: 0.40
+    region_visual: 0.15
+    metadata: 0.10
+
+segmentation:
+  min_area_ratio: 0.002
+  max_area_ratio: 0.75
+  nms_iou_threshold: 0.8
+  max_regions_per_image: 30
+  crop_padding_ratio: 0.08
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  cors_origins:
+    - "*"
