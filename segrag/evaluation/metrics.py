@@ -69,8 +69,9 @@ def compute_metrics(
         rel_imgs = set(qr.get("relevant_image_ids", []))
         rel_regs = set(qr.get("relevant_region_ids", []))
 
-        # Combine for image-level relevance
-        img_ids + [r for r in reg_ids if r not in img_ids]
+        # ``run_strategy`` maps region results to their owning image IDs.
+        # Deduplicate defensively before computing image-level metrics.
+        img_ids = list(dict.fromkeys(img_ids))
         r1s.append(recall_at_k(img_ids, rel_imgs, 1))
         r5s.append(recall_at_k(img_ids, rel_imgs, 5))
         r10s.append(recall_at_k(img_ids, rel_imgs, 10))
@@ -78,8 +79,10 @@ def compute_metrics(
         ndcgs.append(ndcg_at_k(img_ids, rel_imgs, 10))
 
         # Region localization: at least one relevant region in top-10
-        loc = 1.0 if rel_regs and any(r in rel_regs for r in reg_ids[:10]) else 0.0
-        locs.append(loc)
+        # Region localization is meaningful only for queries with region
+        # relevance labels; general image-only queries are not misses.
+        if rel_regs:
+            locs.append(1.0 if any(r in rel_regs for r in reg_ids[:10]) else 0.0)
         lats.append(qr.get("latency_ms", 0))
 
     n = len(query_results)
@@ -93,7 +96,7 @@ def compute_metrics(
         recall_at_10=sum(r10s) / n,
         mrr=sum(mrrs) / n,
         ndcg_at_10=sum(ndcgs) / n,
-        region_localization_rate=sum(locs) / n,
+        region_localization_rate=sum(locs) / len(locs) if locs else 0.0,
         avg_latency_ms=sum(lats) / n,
         n_queries=n,
         details=query_results,

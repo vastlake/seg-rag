@@ -18,6 +18,15 @@ from segrag.core.logging import get_logger
 _log = get_logger("segrag.embedding.text")
 
 
+def _l2_normalize_rows(vectors: np.ndarray) -> np.ndarray:
+    """Return float32 vectors with unit L2 norm, leaving zero rows unchanged."""
+    if vectors.size == 0:
+        return vectors.astype(np.float32)
+    vectors = vectors.astype(np.float32, copy=False)
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    return vectors / np.maximum(norms, np.finfo(np.float32).eps)
+
+
 # ---------------------------------------------------------------------------
 class SentenceTransformerEmbedder:
     """Default text embedder. Works on CPU; default model dim is 384."""
@@ -105,4 +114,7 @@ class BGEM3Embedder:
             return_sparse=False,
             return_colbert_vecs=False,
         )
-        return out["dense_vecs"].astype(np.float32)
+        # Chroma's L2 distance is converted to cosine similarity downstream;
+        # make the unit-vector invariant explicit instead of relying on an
+        # encoder default that may change with the underlying library.
+        return _l2_normalize_rows(out["dense_vecs"])

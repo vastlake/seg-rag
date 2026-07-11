@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
-from segrag.retrieval.scoring import rrf_fusion
+from segrag.retrieval.scoring import rrf_fusion, rrf_score_to_unit_interval
 
 
 @dataclass
@@ -90,10 +90,10 @@ class ImageRetriever:
             return []
 
         fused = rrf_fusion(ranked_lists, k=self._rrf_k, weights=weights)
-        normalizer = max((item.score for item in fused), default=1.0) or 1.0
+        for item in fused:
+            item.score = rrf_score_to_unit_interval(item.score, k=self._rrf_k)
         return await self._hydrate_results(
             fused,
-            normalizer=normalizer,
             top_k=top_k,
             exclude_image_id=exclude_image_id,
         )
@@ -102,7 +102,6 @@ class ImageRetriever:
         self,
         fused,
         *,
-        normalizer: float,
         top_k: int,
         exclude_image_id: str | None,
     ) -> list[ImageSearchResult]:
@@ -113,7 +112,7 @@ class ImageRetriever:
             image_repo = ImageRepository(session)
             region_repo = RegionRepository(session)
             for item in fused:
-                score = min(1.0, max(0.0, item.score / normalizer))
+                score = item.score
                 if item.id.startswith("reg_"):
                     region = await region_repo.get(item.id)
                     if region is None or region.image_id == exclude_image_id:

@@ -1,5 +1,27 @@
 # Semantic Retrieval Integration Changelog
 
+## 2026-07-11 - Retrieval Score Calibration and Evaluation Parity
+
+- Normalized weighted-RRF output to the theoretical `0..1` range. API field
+  `score` now means fused rank evidence: `1.0` means the item is first in all
+  active retrieval channels. It is not a probability or raw cosine score.
+- Replaced the former absolute metadata additions (`+0.05` per match) with a
+  bounded multiplicative preference. With the deployed `metadata: 0.10`,
+  matching color/position/usage metadata can raise a candidate by at most 25%
+  and can no longer dominate a much stronger RRF result.
+- Explicitly L2-normalized BGE-M3 dense vectors before Chroma storage/query,
+  making the L2-distance-to-cosine conversion deterministic.
+- Removed image-search per-query max normalization, so visual-search fused
+  scores use the same stable `0..1` interpretation instead of forcing every
+  query's top candidate to `1.0`.
+- Made offline benchmark construction match the API by enabling FTS5 and
+  propagating RRF, visual-text-query and diversity configuration.
+- Region localization now excludes queries without region relevance labels.
+- Added regression coverage for score scaling, metadata bounds, vector
+  normalization and RegionLoc denominator behavior.
+- See [`RETRIEVAL_SCORE_DESIGN_CN.md`](RETRIEVAL_SCORE_DESIGN_CN.md) for the
+  maintained score design and validation plan.
+
 ## 2026-07-10 - v1 Port Onto Current Master
 
 - Ported semantic retrieval v1 onto the current `master` codebase on branch

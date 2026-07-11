@@ -4,7 +4,8 @@
 
 ## Runtime
 
-Active repository: `/root/autodl-tmp/seg-rag`. Active branch: `master`.
+Active repository: `/root/autodl-tmp/seg-rag`. Active branch:
+`feat/smarter-region-filtering`.
 API and Gradio run from this repository on ports 8000 and 7860. Model
 weights remain under `models/` and are not tracked or copied.
 
@@ -22,25 +23,30 @@ upload or historical cache import
   -> Qwen region semantics with position/context
   -> canonical search documents
   -> BGE-M3 Chroma text vectors + FTS5 lexical documents
-  -> weighted RRF, metadata boost and diversity limit
+  -> weighted RRF, bounded metadata rerank and diversity limit
   -> Search results and global QA evidence
 ```
 
 ## Data State and Historical Import
 
-Before the historical import, production contained one image and eight
-regions. `/tmp/gradio` contains 263 unique historical image contents not
-yet in the production database, after excluding the one existing demo
-duplicate. The import is executed with `scripts/ingest_folder.py` using
-source `historical-gradio`; each image goes through the complete current
-pipeline and is then covered by `scripts/reindex_semantic_assets.py` as
-needed.
+The current runtime library contains four completed images and 28 completed
+regions. Chroma contains 4 image-text, 4 image-visual, 28 region-text and 28
+region-visual vectors; FTS5 contains the matching 32 semantic documents.
+
+The returned retrieval `score` is a normalized weighted-RRF fusion score in
+`[0, 1]`, not a calibrated relevance probability or a raw cosine similarity.
+Metadata terms are a bounded secondary preference. See
+[`RETRIEVAL_SCORE_DESIGN_CN.md`](RETRIEVAL_SCORE_DESIGN_CN.md) for the exact
+formula and interpretation.
 
 ## Current Limits
 
 - Image-scoped QA still uses the older direct region text-vector path and
   is not yet fused with FTS5.
-- Grounding DINO, image-to-image search, learned reranking and a labelled
-  offline benchmark are not implemented.
+- Grounding DINO and learned reranking are not implemented.
+- The benchmark runner is wired to the same retrieval channels as the API,
+  but there is no labelled `data/eval/queries.jsonl` dataset yet; quality
+  claims require manual relevance labels before comparing Recall@K, MRR and
+  nDCG.
 - Upload remains synchronous; large historical imports should run in a
   background screen session and be monitored from its log.

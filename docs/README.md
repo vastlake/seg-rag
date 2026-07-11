@@ -9,3 +9,4 @@ semantic retrieval implementation, QA gate, and Git integration.
 - [Semantic Retrieval v1](SEMANTIC_RETRIEVAL_V1.md): implementation chain and deferred work.
 - [QA Regression](QA_REGRESSION.md): mandatory regression gate for future changes.
 - [Semantic Retrieval Changelog](SEMANTIC_RETRIEVAL_CHANGELOG.md): chronological implementation and reindex record.
+- [Retrieval Score Design](RETRIEVAL_SCORE_DESIGN_CN.md): score definition, metadata reranking bounds and evaluation plan.

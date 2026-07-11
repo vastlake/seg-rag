@@ -27,15 +27,20 @@ async def run_strategy(
 
     settings = get_settings()
     vs = factories.build_vector_store(settings)
+    lexical_store = factories.build_lexical_store(settings) if settings.retrieval.enable_lexical else None
     te = factories.build_text_embedder(settings)
     ie = factories.build_image_embedder(settings)
     factory = get_session_factory()
 
     retriever = HybridRetriever(
         vs, te, ie, factory,
+        lexical_store=lexical_store,
         weights=dict(settings.retrieval.weights),
         top_k_image=settings.retrieval.top_k_image,
         top_k_region=settings.retrieval.top_k_region,
+        rrf_k=settings.retrieval.rrf_k,
+        enable_visual_text_query=settings.retrieval.enable_visual_text_query,
+        max_results_per_image=settings.retrieval.max_results_per_image,
     )
 
     query_results = []

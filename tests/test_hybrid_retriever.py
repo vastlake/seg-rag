@@ -4,9 +4,26 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 import pytest_asyncio
 from PIL import Image
+
+from segrag.retrieval.hybrid_retriever import _apply_metadata_boost
+from segrag.retrieval.query_parser import parse_query
+
+
+def test_metadata_boost_is_bounded_and_multiplicative():
+    region = SimpleNamespace(
+        caption="red icon at the bottom",
+        tags=[],
+        visual_attributes={},
+        position="bottom",
+        area_ratio=0.1,
+    )
+    score = _apply_metadata_boost(0.5, region, parse_query("red bottom icon"), 0.1)
+    assert score == pytest.approx(0.625)
 
 
 def _make_test_image(path: Path, w=300, h=200) -> Path:
@@ -19,7 +36,7 @@ def _make_test_image(path: Path, w=300, h=200) -> Path:
 async def retriever_env(tmp_path: Path):
     """Isolated DB + Chroma + data dirs, seeded with one ingested image."""
     from segrag.core.config import reset_settings_cache
-    from segrag.db import drop_all, init_db, init_engine, reset_engine, get_session_factory
+    from segrag.db import drop_all, get_session_factory, init_db, init_engine, reset_engine
 
     data_dir = tmp_path / "data"
     prev = os.environ.get("SEGRAG_DATA_DIR")
@@ -127,7 +144,7 @@ async def test_search_deterministic(retriever_env):
     r1 = await retriever.search("blue", top_k=5, strategy="hybrid_region")
     r2 = await retriever.search("blue", top_k=5, strategy="hybrid_region")
     assert len(r1) == len(r2)
-    for a, b in zip(r1, r2):
+    for a, b in zip(r1, r2, strict=True):
         assert a.image_id == b.image_id
         assert a.region_id == b.region_id
         assert a.score == b.score

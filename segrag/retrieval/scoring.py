@@ -25,6 +25,8 @@ def rrf_fusion(
     Each list element is ``(id, score)``. Returns a merged list sorted by
     descending fused score.
     """
+    if k < 0:
+        raise ValueError("k must be non-negative")
     if not ranked_lists:
         return []
     if weights is None:
@@ -41,6 +43,18 @@ def rrf_fusion(
         for id_, s in sorted(scores.items(), key=lambda x: -x[1])
     ]
     return result
+
+
+def rrf_score_to_unit_interval(score: float, *, k: int) -> float:
+    """Scale normalized RRF to its theoretical ``[0, 1]`` range.
+
+    ``rrf_fusion`` divides by the total active channel weight. An item ranked
+    first in every active channel therefore has a maximum score of
+    ``1 / (k + 1)``. This helper exposes an interpretable score to consumers.
+    """
+    if k < 0:
+        raise ValueError("k must be non-negative")
+    return min(1.0, max(0.0, float(score) * (k + 1)))
 
 
 def weighted_fusion(

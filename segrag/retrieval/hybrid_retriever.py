@@ -8,7 +8,7 @@ from typing import Any
 
 from segrag.core.logging import get_logger
 from segrag.retrieval.query_parser import ParsedQuery, parse_query
-from segrag.retrieval.scoring import rrf_fusion
+from segrag.retrieval.scoring import rrf_fusion, rrf_score_to_unit_interval
 
 _log = get_logger("segrag.retrieval")
 
@@ -115,6 +115,8 @@ class HybridRetriever:
         if not lists:
             return []
         fused = rrf_fusion(lists, weights=weights, k=self._rrf_k)
+        for item in fused:
+            item.score = rrf_score_to_unit_interval(item.score, k=self._rrf_k)
         image_items = [item for item in fused if item.id.startswith("img_")]
         region_items = [item for item in fused if item.id.startswith("reg_")]
         results = await self._build_results(image_items, region_items, pq=pq, strategy=strategy, top_k=top_k)
@@ -157,7 +159,9 @@ class HybridRetriever:
                     results.append(SearchResult(
                         image_id=region.image_id,
                         region_id=region.region_id,
-                        score=_apply_metadata_boost(item.score, region, pq),
+                        score=_apply_metadata_boost(
+                            item.score, region, pq, self._w.get("metadata", 0.0)
+                        ),
                         image_url=_asset_url("/assets/images", image.image_path),
                         thumbnail_url=_asset_url("/assets/thumbnails", image.thumbnail_path),
                         crop_url=_asset_url("/assets/crops", region.crop_path),
@@ -173,7 +177,9 @@ class HybridRetriever:
                     image = await image_repo.get(item.id)
                     if image is None:
                         continue
-                    score = _apply_image_metadata_boost(item.score, image, pq)
+                    score = _apply_image_metadata_boost(
+                        item.score, image, pq, self._w.get("metadata", 0.0)
+                    )
                     if strategy == "hybrid_region" and image.image_id in covered:
                         continue
                     results.append(SearchResult(
@@ -194,19 +200,23 @@ def _asset_url(prefix: str, path: str | None) -> str | None:
     return f"{prefix}/{Path(path).name}" if path else None
 
 
-def _apply_metadata_boost(score: float, region, pq: ParsedQuery) -> float:
+def _apply_metadata_boost(
+    score: float, region, pq: ParsedQuery, metadata_weight: float = 0.0
+) -> float:
     text = _region_text(region)
-    boost = _query_boost(text, region.position or "", pq)
+    multiplier = _metadata_multiplier(text, region.position or "", pq, metadata_weight)
     area_ratio = region.area_ratio or 0.0
     if area_ratio < 0.005 or area_ratio > 0.70:
-        boost -= 0.03
-    return min(1.0, max(0.0, score + boost))
+        multiplier *= 0.90
+    return min(1.0, max(0.0, score * multiplier))
 
 
-def _apply_image_metadata_boost(score: float, image, pq: ParsedQuery) -> float:
+def _apply_image_metadata_boost(
+    score: float, image, pq: ParsedQuery, metadata_weight: float = 0.0
+) -> float:
     attrs = image.semantic_attributes or {}
     text = " ".join([image.global_caption or "", " ".join(image.user_tags or []), *_attribute_values(attrs)]).lower()
-    return min(1.0, max(0.0, score + _query_boost(text, "", pq)))
+    return min(1.0, max(0.0, score * _metadata_multiplier(text, "", pq, metadata_weight)))
 
 
 def _region_text(region) -> str:
@@ -223,18 +233,23 @@ def _attribute_values(attributes: dict[str, Any]) -> list[str]:
     return values
 
 
-def _query_boost(text: str, position: str, pq: ParsedQuery) -> float:
-    boost = 0.0
+def _metadata_multiplier(
+    text: str, position: str, pq: ParsedQuery, metadata_weight: float
+) -> float:
+    """Apply bounded metadata preference without overwhelming RRF evidence."""
+    matches = 0
     for color in pq.colors:
         if color in text:
-            boost += 0.05
+            matches += 1
     for pos in pq.positions:
         if pos.replace("-", "_") in position.lower() or pos in position.lower() or pos in text:
-            boost += 0.05
+            matches += 1
     for usage in pq.usages:
         if usage in text:
-            boost += 0.05
-    return boost
+            matches += 1
+    # Metadata is a preference, not an absolute score. Cap the lift so one
+    # keyword cannot overtake substantially better RRF rank.
+    return 1.0 + min(0.25, max(0.0, metadata_weight) * matches)
 
 
 def _diversify_results(results: list[SearchResult], top_k: int, max_per_image: int) -> list[SearchResult]:

@@ -269,7 +269,7 @@ def _search_tab() -> None:
     out_md = gr.Markdown()
     out_gallery = gr.Gallery(label="Results", columns=4, height=420, allow_preview=True)
     out_table = gr.Dataframe(
-        headers=["rank", "image_id", "region_id", "score", "caption", "reason"],
+        headers=["rank", "image_id", "region_id", "fused score (0-1)", "caption", "reason"],
         label="Detail",
         interactive=False,
         wrap=True,
@@ -287,7 +287,7 @@ def _search_tab() -> None:
         rows = []
         for i, r in enumerate(results, start=1):
             url = r.get("crop_url") or r.get("image_url") or r.get("thumbnail_url")
-            label = f"{i}. {r.get('caption') or r.get('image_id')} (score={r.get('score'):.3f})"
+            label = f"{i}. {r.get('caption') or r.get('image_id')} (fused={r.get('score'):.3f})"
             gallery_items.append((api_client.assets_url(url), label))
             rows.append(
                 [
@@ -322,7 +322,7 @@ def _image_search_tab() -> None:
     out_md = gr.Markdown()
     out_gallery = gr.Gallery(label="Visual matches", columns=4, height=420, allow_preview=True)
     out_table = gr.Dataframe(
-        headers=["rank", "match_type", "image_id", "region_id", "score", "caption", "reason"],
+        headers=["rank", "match_type", "image_id", "region_id", "fused score (0-1)", "caption", "reason"],
         label="Match details",
         interactive=False,
         wrap=True,
@@ -343,7 +343,7 @@ def _image_search_tab() -> None:
             label = (
                 f"{rank}. {result.get('match_type', 'visual')} x "
                 f"{result.get('caption') or result.get('image_id')} "
-                f"(score={float(result.get('score') or 0):.3f})"
+                f"(fused={float(result.get('score') or 0):.3f})"
             )
             if url:
                 gallery_items.append((api_client.assets_url(url), label))

@@ -6,6 +6,15 @@ import numpy as np
 import pytest
 
 from segrag.embedding.mock_embedder import MOCK_DIM, MockImageEmbedder, MockTextEmbedder
+from segrag.embedding.text_embedder import _l2_normalize_rows
+
+
+def test_l2_normalize_rows_produces_unit_vectors_and_keeps_zero_rows_finite():
+    vectors = np.array([[3.0, 4.0], [0.0, 0.0]], dtype=np.float32)
+    normalized = _l2_normalize_rows(vectors)
+    assert np.linalg.norm(normalized[0]) == pytest.approx(1.0)
+    assert np.all(np.isfinite(normalized))
+    assert np.all(normalized[1] == 0.0)
 
 
 # ----- MockTextEmbedder -----
