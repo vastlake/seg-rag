@@ -9,42 +9,68 @@
 ### 1. 环境准备
 
 ```bash
-uv python install 3.11
-uv venv --python 3.11 .venv
-uv pip install -e ".[dev]"
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
 ```
 
-GPU 环境（真实模型）：
+GPU 环境（真实模型），先安装 PyTorch 再装 GPU 依赖：
 
 ```bash
-uv pip install -r requirements-gpu.txt
+source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+pip install -r requirements-gpu.txt
 ```
+
+> 以上手动步骤可以用 `bash scripts/deploy_gpu.sh` 一键完成（详见下文远端部署章节）。
 
 ### 2. 配置
 
 ```bash
 cp .env.example .env
 # 默认 SEGRAG_CONFIG=configs/default.yaml（全 mock 模式，无需 GPU）
+# GPU 环境改为 SEGRAG_CONFIG=configs/gpu.yaml 并设 SEGRAG_STRICT_MODELS=1
 ```
 
 ### 3. 启动后端 + 前端
 
-```bash
-# 后端 (FastAPI)
-uv run uvicorn segrag.main:app --reload --host 0.0.0.0 --port 8000
+先进入虚拟环境：
 
-# 前端 (Gradio，新开终端)
-uv run python -m segrag.frontend.gradio_app
+```bash
+source .venv/bin/activate
 ```
 
+**后端**（使用 configs/gpu.yaml，会预加载所有模型并初始化数据库。**注意：会清空 `data/` 目录并重建数据库**）：
+
+```bash
+bash _switch_to_full_gpu.sh
+```
+
+**前端**（新终端，同样需要先激活 venv）：
+
+```bash
+bash _launch_gradio.sh
+```
+
+两个脚本均通过 `screen` 会话在后台运行（`segrag-api` 和 `segrag-gradio`）。
+
 访问地址：
-- API 文档：http://localhost:8000/docs
-- Gradio 前端：http://localhost:7860
-- 健康检查：http://localhost:8000/health
+- API 文档：http://127.0.0.1:8000/docs
+- Gradio 前端：http://127.0.0.1:7860
+- 健康检查：http://127.0.0.1:8000/health
+
+**如果不希望清空数据库**，只是重启服务，参考项目同级的 `服务管理.md` 文档，或使用：
+
+```bash
+bash scripts/restart_gpu_services.sh
+```
+
+> 更多服务管理命令（状态查看、手动重启、端口映射等）见 `服务管理.md`。
 
 ### 4. 导入图片
 
 ```bash
+source .venv/bin/activate
 # 单张或整个文件夹
 python scripts/ingest_folder.py --input ./sample_images --source course_material --tags "AI,PPT"
 ```
@@ -52,6 +78,7 @@ python scripts/ingest_folder.py --input ./sample_images --source course_material
 ### 5. 运行评测
 
 ```bash
+source .venv/bin/activate
 # 对比 image_only / region_only / hybrid_region 三策略
 python scripts/run_eval.py --query-file data/eval/queries.jsonl --top-k 10
 # 结果输出至 data/eval/report_{timestamp}.md
@@ -60,9 +87,10 @@ python scripts/run_eval.py --query-file data/eval/queries.jsonl --top-k 10
 ### 6. 开发命令
 
 ```bash
-uv run pytest          # 单元 + 集成测试
-uv run ruff check .    # Lint
-uv run ruff format .   # 格式化
+source .venv/bin/activate
+python -m pytest          # 单元 + 集成测试
+ruff check .              # Lint
+ruff format .             # 格式化
 ```
 
 ---
@@ -92,23 +120,26 @@ bash scripts/deploy_gpu.sh                  # 一键完成 venv + 装依赖 + �
 HF_ENDPOINT=https://huggingface.co bash scripts/deploy_gpu.sh
 
 # 启动服务（strict 模式确保不会静默回退到 mock）
-SEGRAG_CONFIG=configs/gpu.yaml SEGRAG_STRICT_MODELS=1 \
-  uv run uvicorn segrag.main:app --host 0.0.0.0 --port 8000
+source .venv/bin/activate
+bash _switch_to_full_gpu.sh
+bash _launch_gradio.sh
 ```
 
 ### 部署前在本机做的预检
 
 ```bash
+source .venv/bin/activate
+
 # 1. 验证所有真实 adapter 模块能 import（不需要 GPU）
-uv run python scripts/dry_run_check.py --config configs/gpu.yaml
+python scripts/dry_run_check.py --config configs/gpu.yaml
 # 预期：21 passed（4 个权重 missing 是正常的，下载脚本会处理）
 
 # 2. 验证下载清单
-uv run python scripts/download_models.py --dry-run
+python scripts/download_models.py --dry-run
 # 预期：列出 4 个模型 ~20GB
 
 # 3. 跑全量测试
-uv run pytest -q
+python -m pytest -q
 # 预期：44 passed
 ```
 
