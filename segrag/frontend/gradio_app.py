@@ -1,5 +1,5 @@
 
-"""Gradio frontend with 5 tabs: Upload / Gallery / Search / QA / Eval.
+"""Gradio frontend with 4 tabs: Upload / Gallery / Search / Image Search.
 
 The frontend is a thin client over the FastAPI backend (``api_client.py``).
 Make sure the backend is running at ``$SEGRAG_API_BASE`` (default
@@ -432,62 +432,117 @@ def _search_tab() -> None:
     submit.click(_run, inputs=[query, strategy, top_k], outputs=[out_md, out_gallery, out_table])
 
 
-def _qa_tab() -> None:
-    gr.Markdown("## 💬 QA")
-    gr.Markdown("Ask a question about the asset library. Answers must cite region evidence.")
-    with gr.Row():
-        question = gr.Textbox(label="Question", placeholder="这张图里哪些区域适合用作图标素材?", scale=4)
-        image_id = gr.Textbox(label="Restrict to image_id (optional)", scale=2)
-    top_k = gr.Slider(1, 15, value=5, step=1, label="top_k evidence")
-    submit = gr.Button("Ask", variant="primary")
-    answer_md = gr.Markdown()
-    citations_table = gr.Dataframe(
-        headers=["image_id", "region_id", "bbox", "caption", "reason"],
-        label="Citations",
-        interactive=False,
-        wrap=True,
-    )
-    citation_gallery = gr.Gallery(label="Cited regions", columns=4, height=240)
-
-    def _run(q, img_id, k):
-        if not q:
-            return "_Empty question._", [], []
-        try:
-            data = api_client.qa(q, image_id=img_id or None, top_k=int(k))
-        except Exception as e:
-            return f"Error: {_err(e)}", [], []
-        answer = data.get("answer") or "_(no answer)_"
-        citations = data.get("citations", [])
-        rows = [
-            [
-                c.get("image_id"),
-                c.get("region_id"),
-                str(c.get("bbox")),
-                c.get("caption") or "",
-                c.get("reason") or "",
-            ]
-            for c in citations
-        ]
-        gallery = [
-            (api_client.assets_url(c.get("crop_url") or c.get("image_url")), c.get("region_id") or "")
-            for c in citations
-            if c.get("crop_url") or c.get("image_url")
-        ]
-        return f"**Answer**: {answer}", rows, gallery
-
-    submit.click(_run, inputs=[question, image_id, top_k], outputs=[answer_md, citations_table, citation_gallery])
-
-
-def _eval_tab() -> None:
-    gr.Markdown("## 📊 Eval")
+def _image_search_tab() -> None:
+    gr.Markdown("## 🖼️ Image Search")
     gr.Markdown(
-        "Run benchmark from the CLI:\n\n"
-        "```bash\n"
-        "python scripts/run_eval.py --query-file data/eval/queries.jsonl\n"
-        "```\n\n"
-        "Reports land in `data/eval/report_{timestamp}.md` and compare "
-        "`image_only`, `region_only`, and `hybrid_region` strategies."
+        "Search by visual similarity. Upload a reference image or use an image/region ID "
+        "already in the library to find visually similar assets."
     )
+    with gr.Tabs():
+        with gr.Tab("By Upload"):
+            with gr.Row():
+                reference = gr.File(label="Reference image", type="filepath", file_count="single", scale=4)
+                mode = gr.Radio(
+                    choices=["image", "region", "hybrid"],
+                    value="hybrid",
+                    label="Search mode",
+                    scale=2,
+                )
+            top_k = gr.Slider(1, 30, value=10, step=1, label="top_k")
+            submit = gr.Button("Find similar assets", variant="primary")
+            out_md = gr.Markdown()
+            out_gallery = gr.Gallery(label="Visual matches", columns=4, height=420, allow_preview=True)
+            out_table = gr.Dataframe(
+                headers=["rank", "match_type", "image_id", "region_id", "score", "caption", "reason"],
+                label="Match details",
+                interactive=False,
+                wrap=True,
+            )
+
+            def _run(file_path, selected_mode, k):
+                if not file_path:
+                    return "_Select a reference image first._", [], []
+                try:
+                    data = api_client.search_by_image(file_path, top_k=int(k), mode=selected_mode)
+                except Exception as exc:
+                    return f"Error: {_err(exc)}", [], []
+                results = data.get("results", [])
+                gallery_items = []
+                rows = []
+                for rank, result in enumerate(results, start=1):
+                    url = result.get("crop_url") or result.get("image_url") or result.get("thumbnail_url")
+                    label = (
+                        f"{rank}. {result.get('match_type', 'visual')} "
+                        f"(score={float(result.get('score') or 0):.3f})"
+                    )
+                    if url:
+                        gallery_items.append((api_client.assets_url(url), label))
+                    rows.append([
+                        rank,
+                        result.get("match_type", ""),
+                        result.get("image_id"),
+                        result.get("region_id"),
+                        round(float(result.get("score") or 0.0), 4),
+                        result.get("caption") or "",
+                        result.get("reason") or "",
+                    ])
+                msg = f"**{len(results)} visual matches** · mode=`{selected_mode}` · top_k={int(k)}"
+                return msg, gallery_items, rows
+
+            submit.click(_run, inputs=[reference, mode, top_k], outputs=[out_md, out_gallery, out_table])
+
+        with gr.Tab("By Image ID"):
+            gr.Markdown("Find images/regions similar to an already-ingested image.")
+            with gr.Row():
+                img_id_input = gr.Textbox(label="Image ID", placeholder="img_...", scale=3)
+                mode2 = gr.Radio(
+                    choices=["image", "region", "hybrid"],
+                    value="hybrid",
+                    label="Search mode",
+                    scale=2,
+                )
+            top_k2 = gr.Slider(1, 30, value=10, step=1, label="top_k")
+            submit2 = gr.Button("Find similar", variant="primary")
+            out_md2 = gr.Markdown()
+            out_gallery2 = gr.Gallery(label="Matches", columns=4, height=420, allow_preview=True)
+            out_table2 = gr.Dataframe(
+                headers=["rank", "match_type", "image_id", "region_id", "score", "caption", "reason"],
+                label="Match details",
+                interactive=False,
+                wrap=True,
+            )
+
+            def _run_by_id(img_id, selected_mode, k):
+                if not img_id:
+                    return "_Enter an image ID._", [], []
+                try:
+                    data = api_client.search_by_image_id(img_id, top_k=int(k), mode=selected_mode)
+                except Exception as exc:
+                    return f"Error: {_err(exc)}", [], []
+                results = data.get("results", [])
+                gallery_items = []
+                rows = []
+                for rank, result in enumerate(results, start=1):
+                    url = result.get("crop_url") or result.get("image_url") or result.get("thumbnail_url")
+                    label = (
+                        f"{rank}. {result.get('match_type', 'visual')} "
+                        f"(score={float(result.get('score') or 0):.3f})"
+                    )
+                    if url:
+                        gallery_items.append((api_client.assets_url(url), label))
+                    rows.append([
+                        rank,
+                        result.get("match_type", ""),
+                        result.get("image_id"),
+                        result.get("region_id"),
+                        round(float(result.get("score") or 0.0), 4),
+                        result.get("caption") or "",
+                        result.get("reason") or "",
+                    ])
+                msg = f"**{len(results)} matches** for image `{img_id}` · top_k={int(k)}"
+                return msg, gallery_items, rows
+
+            submit2.click(_run_by_id, inputs=[img_id_input, mode2, top_k2], outputs=[out_md2, out_gallery2, out_table2])
 
 
 def build_ui() -> gr.Blocks:
@@ -507,10 +562,8 @@ def build_ui() -> gr.Blocks:
                 _gallery_tab()
             with gr.Tab("Search"):
                 _search_tab()
-            with gr.Tab("QA"):
-                _qa_tab()
-            with gr.Tab("Eval"):
-                _eval_tab()
+            with gr.Tab("Image Search"):
+                _image_search_tab()
     return demo
 
 
